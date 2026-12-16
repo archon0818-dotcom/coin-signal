@@ -37,6 +37,8 @@ label.chk{display:flex;gap:8px;align-items:center;padding:6px 0}
 label.chk input{width:18px;height:18px}
 a{color:var(--ac)}
 .cg{display:block;text-align:center;margin:10px 0;padding:12px;border:1px solid #4f8cff;border-radius:12px;color:#8fb4ff;text-decoration:none}
+summary{cursor:pointer;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:10px;font-weight:600}
+summary .sub{font-weight:400}
 </style>
 </head>
 <body>
@@ -48,6 +50,11 @@ a{color:var(--ac)}
 </header>
 <main>
   <section class="tab show" id="t-sig">
+    <div class="card" id="trendSig"><span class="sub">일봉 받는 중…</span></div>
+    <div class="card warn" style="font-size:13px"><b>알고 써</b><br>· 현물만. 선물·레버리지로 하면 이 검증은 해당 없음<br>· 중간에 반토막 넘게 빠진 적 있음<br>· 과거에 됐다고 앞으로 된다는 보장 없음<br>· 바이낸스 달러 가격 기준 → 원화 거래소는 환율·김프만큼 다를 수 있음</div>
+    <div class="card" id="trendHist"></div>
+    <div class="card"><h2>알림 기록</h2><div id="log" class="sub">아직 없음</div></div>
+    <details id="old"><summary>차트 참고용 (예전 단타 분석)<div class="sub">검증에서 동전던지기~손해였어. 매매 신호 아님.</div></summary>
     <div class="card" id="summary"><span class="sub">데이터를 불러오는 중…</span></div>
     <div id="plans"></div>
     <div class="card"><h2>근거 점수판</h2><table id="score"></table><div class="sub" id="rule"></div></div>
@@ -61,8 +68,9 @@ a{color:var(--ac)}
       <div class="row"><button id="etfSave">저장·반영</button><button id="etfAuto">API 키로 불러오기</button></div>
       <div class="sub">확인: <a href="https://farside.co.uk/btc/" target="_blank" rel="noopener">Farside BTC</a> · <a href="https://farside.co.uk/eth/" target="_blank" rel="noopener">Farside ETH</a> · 5일 넘은 값은 점수에서 빠짐.</div>
     </div>
-    <div class="card"><h2>알림 기록</h2><div id="log" class="sub">아직 없음</div></div>
+    
     <div class="row"><button id="copyAI">AI 해설용 요약 복사</button></div>
+    </details>
   </section>
 
   <section class="tab" id="t-chart">
@@ -108,12 +116,13 @@ a{color:var(--ac)}
   <section class="tab" id="t-set">
     <div class="card"><h2>판정 방식</h2><div class="row"><button data-mode="all">전체 지표</button><button data-mode="base">기본 (가격 구조)</button></div></div>
     <div class="card"><h2>알림</h2>
-      <label class="chk"><input type="checkbox" id="sOn">진입 구간 알림 켜기</label>
-      <label class="chk"><input type="checkbox" id="sBias">점수 방향과 같은 쪽만 알림</label>
+      <label class="chk"><input type="checkbox" id="sOn">알림 켜기 (추세 신호가 바뀔 때)</label>
+      <label class="chk"><input type="checkbox" id="sOld">예전 단타 구간 알림도 받기 (검증에서 손해)</label>
+      <label class="chk"><input type="checkbox" id="sBias">예전 알림은 점수 방향만</label>
       <label class="chk"><input type="checkbox" id="sSound">소리</label>
       <label class="chk"><input type="checkbox" id="sWake">화면 안 꺼지게</label>
       <div class="row"><button id="perm">브라우저 알림 허용</button><button id="test">테스트 알림</button></div>
-      <div class="sub">알림은 이 화면이 켜져 있는 동안만 작동. 접근 → 도달 → 하위봉 확인 → 1차 → 2차 / 무효 순서.</div>
+      <div class="sub">알림은 이 화면이 켜져 있는 동안만 작동. 추세 신호는 하루 1번(오전 9시 뒤) 바뀔 수 있음. 꺼 뒀으면 다음에 열 때 알려줌.</div>
     </div>
     <div class="card"><h2>텔레그램 (선택)</h2>
       <div class="row"><input type="password" id="tgT" placeholder="봇 토큰 (@BotFather)"></div>
@@ -766,6 +775,24 @@ const Engine = (() => {
     return { rows, days: ret.length, cut, from: c[from].t, to: c[c.length - 1].t };
   }
 
+  // 지금 추세 신호. 검증의 ★ 규칙(20·50·100일 중 2개 이상 위)과 같은 계산
+  function trendSignal(c, fee = 0.001, from = 200) {
+    const pos = trendPos(c).vote, n = c.length;
+    const mean = m => c.slice(n - m).reduce((a, k) => a + k.c, 0) / m;
+    const mas = [20, 50, 100].map(m => ({ n: m, v: mean(m), above: c[n - 1].c > mean(m) }));
+    // 다음 종가 x가 m일선 위 ⇔ x > 직전 (m−1)일 평균. 2개 이상 → 셋 중 가운데 값보다 위
+    const flip = [20, 50, 100].map(m => mean(m - 1)).sort((a, b) => a - b)[1];
+    const trades = []; let open = null;
+    for (let i = from; i < n; i++) {
+      if (pos[i] && !open) open = { inT: c[i].t, inP: c[i].c };
+      else if (!pos[i] && open) { trades.push({ ...open, outT: c[i].t, outP: c[i].c, ret: c[i].c / open.inP * (1 - fee) * (1 - fee) - 1 }); open = null; }
+    }
+    let s = n - 1; while (s > 0 && pos[s - 1] === pos[n - 1]) s--;
+    const avg = a => a.length ? a.reduce((x, t) => x + t.ret, 0) / a.length : 0;
+    const w = trades.filter(t => t.ret > 0), l = trades.filter(t => t.ret <= 0);
+    return { on: pos[n - 1], mas, flip, since: c[s].t, sinceP: c[s].c, open, trades, last: c[n - 1], win: w.length, avgWin: avg(w), avgLoss: avg(l) };
+  }
+
   // 4시간 방향·구간 + 15분 타이밍 검증. 신호는 4시간봉이 마감될 때만 만들고, 체결은 15분봉으로 따라감
   //  limit : 4시간 오더블록 중간에 지정가 (기존 방식)
   //  time4 : 가격이 4시간 구간에 닿은 뒤 15분 MSS가 방향대로 나오면 종가 진입, 손절·목표는 4시간 그대로
@@ -903,7 +930,7 @@ const Engine = (() => {
     return { p: prob(norm(feat(c.length - 1))), acc, base, n, H, valid: acc - base >= Math.max(0.03, se), need: Math.max(0.03, se) };
   }
 
-  return { analyze, backtest, mtf, trendPos, trendTest, ml, pivots, structure, fvgs, orderBlocks, smt, liqMap, avgRange, stats };
+  return { analyze, backtest, mtf, trendPos, trendTest, trendSignal, ml, pivots, structure, fvgs, orderBlocks, smt, liqMap, avgRange, stats };
 })();
 
 </script>
@@ -918,9 +945,9 @@ const store = {
 };
 const S = {
   sym: store.get('sym', 'BTCUSDT'), tf: store.get('tf', '1h'), range: 120,
-  opt: Object.assign({ mode: 'all', show: ['ob', 'sr', 'tl', 'ma', 'liq'], on: true, bias: true, sound: true, wake: false, tgT: '', tgC: '', soso: '' }, store.get('opt', {})),
+  opt: Object.assign({ old: false, mode: 'all', show: ['ob', 'sr', 'tl', 'ma', 'liq'], on: true, bias: true, sound: true, wake: false, tgT: '', tgC: '', soso: '' }, store.get('opt', {})),
   etf: store.get('etf', {}), watch: store.get('watch', {}), log: store.get('log', []),
-  dom: null, domAt: 0, fine: {}, data: {}, A: {}, live: {}, ex: {}, ai: {}, liqRT: { BTCUSDT: [0, 0], ETHUSDT: [0, 0] }, demo: false, source: '선물', gen: 0
+  td: {}, trend: {}, dom: null, domAt: 0, fine: {}, data: {}, A: {}, live: {}, ex: {}, ai: {}, liqRT: { BTCUSDT: [0, 0], ETHUSDT: [0, 0] }, demo: false, source: '선물', gen: 0
 };
 
 const short = s => s.replace('USDT', '');
@@ -995,6 +1022,7 @@ async function refresh() {
   busy = true;
   const tf = S.tf, T = TF[tf], gen = S.gen;
   try {
+    loadTrend();
     await loadEtfFile();
     await loadDom();
     const raw = {}, htf = {};
@@ -1045,7 +1073,7 @@ function showBlocked() {
   b.innerHTML = '실시간 데이터 연결 실패.\n채팅 미리보기에서는 인터넷이 막혀 있을 수 있어. Safari·Chrome에서 인터넷 주소로 열어줘.';
   const btn = document.createElement('button');
   btn.textContent = '데모 데이터로 화면 보기';
-  btn.onclick = () => { S.demo = true; S.data = {}; b.style.display = 'none'; refresh(); };
+  btn.onclick = () => { S.demo = true; S.data = {}; S.td = {}; S.trend = {}; b.style.display = 'none'; refresh(); };
   b.append(document.createElement('br'), btn);
 }
 
@@ -1056,7 +1084,7 @@ async function tick() {
       const host = S.source === '선물' ? 'https://fapi.binance.com/fapi/v1' : 'https://data-api.binance.vision/api/v3';
       S.live[sym] = +(await getJSON(`${host}/ticker/price?symbol=${sym}`)).price;
     }
-    renderHead(); renderSummary(); checkAlerts();
+    renderHead(); renderTrend(); renderSummary(); checkAlerts();
   } catch {}
 }
 
@@ -1177,7 +1205,7 @@ function fire(msg) {
       .then(r => { if (!r.ok) toast('텔레그램 전송 실패: 토큰·chat id 확인'); }).catch(() => toast('텔레그램 전송 실패'));
 }
 function checkAlerts() {
-  if (!S.opt.on || S.demo) return;
+  if (!S.opt.on || !S.opt.old || S.demo) return;
   for (const sym of SYMS) {
     const a = S.A[sym], price = S.live[sym];
     if (!a || a.tf !== S.tf) continue;
@@ -1207,7 +1235,7 @@ function checkAlerts() {
   store.set('watch', S.watch);
 }
 async function confirmLTF() {
-  if (!S.opt.on || S.demo) return;
+  if (!S.opt.on || !S.opt.old || S.demo) return;
   for (const w of Object.values(S.watch)) {
     if (w.done || w.stage !== 2 || w.ok) continue;
     try {
@@ -1221,14 +1249,69 @@ async function confirmLTF() {
 const tag = w => `[${short(w.sym)} ${TF[w.tf].n} ${w.dir > 0 ? '롱' : '숏'}]`;
 const sign = v => (v > 0 ? '+' : '') + v;
 
+/* ---------- 추세 신호 (일봉·현물) ---------- */
+let trendBusy = false;
+async function loadTrend() {
+  if (trendBusy) return; trendBusy = true;
+  const demo = S.demo;
+  try {
+    for (const [i, sym] of SYMS.entries()) {
+      const have = S.td[sym];
+      if (have && S.trend[sym] && Date.now() < have[have.length - 1].t + 2 * 864e5 + 5000) continue; // 다음 일봉 마감 전
+      const c = demo ? closed(demoSeries(31 + i, i ? 3000 : 90000, 864e5, 3400)) : await history(sym, '1d', 3600, () => {}, true);
+      if (demo !== S.demo) return;
+      const g = Engine.trendSignal(c);
+      g.perf = Engine.trendTest(c, { shifts: 0 });
+      S.td[sym] = c; S.trend[sym] = g;
+      if (!demo) {
+        const seen = store.get('trendSeen', {});
+        if (S.opt.on && seen[sym] !== undefined && seen[sym] !== g.on) fire(`[${short(sym)} 추세] ${g.on ? '🟢 사기 신호' : '⚪ 팔기 신호'} · ${day(g.since)} 오전 9시 가격 ${fmt(g.sinceP)}`);
+        seen[sym] = g.on; store.set('trendSeen', seen);
+      }
+      renderHead(); renderTrend();
+    }
+  } catch (e) {
+    if (!S.trend[S.sym]) $('trendSig').innerHTML = `<span class="sub">일봉 불러오기 실패 (${e.message}) → 1분 뒤 다시 시도</span>`;
+  } finally { trendBusy = false; }
+}
+// 일봉의 t는 시작 시각(09시). 판정은 하루 뒤 09시 마감 때
+const day = t => new Date(t + 864e5).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul', year: '2-digit', month: 'numeric', day: 'numeric' });
+function renderTrend() {
+  const g = S.trend[S.sym];
+  if (!g) { $('trendSig').innerHTML = '<span class="sub">일봉 받는 중…</span>'; $('trendHist').innerHTML = ''; return; }
+  const price = S.live[S.sym] ?? g.last.c;
+  const next = new Date(g.last.t + 2 * 864e5).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric' });
+  $('trendSig').innerHTML = `<h2>${short(S.sym)} · 추세 신호${S.demo ? ' · 데모' : ''}</h2>
+    <div class="big ${g.on ? 'up' : 'warn'}">${g.on ? '🟢 보유' : '⚪ 현금 (아직 사지 마)'}</div>
+    <div class="sub">${day(g.since)}부터 ${g.on ? '보유' : '현금'} (그때 ${fmt(g.sinceP)}${g.on ? ' → 지금 ' + pct(price, g.sinceP) : ''})</div>
+    <div style="margin:8px 0">현재가 <b>${fmt(price)}</b></div>
+    <div>${next} 오전 9시 가격이</div>
+    <div class="big">${fmt(g.flip)}</div>
+    <div>${g.on ? '<b class="dn">아래면 → 팔기</b>' : '<b class="up">넘으면 → 사기</b>'} <span class="sub">(지금 가격에서 ${pct(g.flip, price)})</span></div>
+    <div class="sub">9시 가격만 봄. 중간에 잠깐 넘은 건 무시.</div>
+    <div class="sub" style="margin-top:8px">어제 9시 가격 ${fmt(g.last.c)}이 평균선보다</div>
+    <table>${g.mas.map(m => `<tr><td>${m.n}일선</td><td class="r">${fmt(m.v)}</td><td class="r ${m.above ? 'up' : 'dn'}">${m.above ? '위' : '아래'}</td></tr>`).join('')}</table>
+    <div class="sub">3개 중 2개 이상 위면 보유, 아니면 현금.</div>`;
+  const P = g.perf, v = P.rows.vote, h = P.rows.hold, money = m => `${Math.round(m * 100).toLocaleString()}만`, n = g.trades.length;
+  const sp = r => `${r >= 0 ? '+' : ''}${Math.round(r * 100)}%`;
+  $('trendHist').innerHTML = `<h2>과거 성적 · 2018.3~지금 (100만원 넣었다면)</h2>
+    <table><tr><td></td><td class="r sub">이 규칙</td><td class="r sub">그냥 들기</td></tr>
+    <tr><td>전체</td><td class="r"><b>${money(v.all.mult)}</b></td><td class="r">${money(h.all.mult)}</td></tr>
+    <tr><td>2022년부터만</td><td class="r"><b>${money(v.back.mult)}</b></td><td class="r">${money(h.back.mult)}</td></tr>
+    <tr><td>제일 많이 빠진 폭</td><td class="r">-${Math.round(v.all.mdd * 100)}%</td><td class="r">-${Math.round(h.all.mdd * 100)}%</td></tr></table>
+    <div style="margin-top:8px">끝난 매매 ${n}번 중 <b>이익 ${g.win}번 (${n ? Math.round(g.win / n * 100) : 0}%)</b><br>이익일 때 평균 ${sp(g.avgWin)} · 손해일 때 평균 ${sp(g.avgLoss)}</div>
+    <div class="sub">자주 조금 잃고, 가끔 크게 먹는 방식.</div>
+    <table style="margin-top:6px"><tr><td class="sub">최근 매매 (산 날 → 판 날)</td><td></td></tr>${g.trades.slice(-5).reverse().map(t => `<tr><td>${day(t.inT)} → ${day(t.outT)}<div class="sub">${fmt(t.inP)} → ${fmt(t.outP)}</div></td><td class="r ${t.ret > 0 ? 'up' : 'dn'}">${sp(t.ret)}</td></tr>`).join('')}</table>`;
+}
+function syncTfs() { $('tfs').style.display = $('t-sig').classList.contains('show') && !$('old').open ? 'none' : ''; }
+
 /* ---------- 화면 ---------- */
 function renderHead() {
   $('domNow').textContent = domText() ? `점수에 쓰는 값: ${domText()} (24시간) · 코인게코 기준이라 위 차트 숫자와 조금 달라` : '점수에 쓰는 값을 못 불러옴';
   showMaps();
   document.querySelectorAll('.cg').forEach(e => e.href = 'https://www.coinglass.com/pro/futures/LiquidationHeatMap?coin=' + short(S.sym));
   $('syms').innerHTML = SYMS.map(s => {
-    const a = S.A[s];
-    return `<button data-s="${s}" class="${s === S.sym ? 'on' : ''}"><b>${short(s)}</b> ${fmt(S.live[s])} ${a ? (a.bias > 0 ? '🟢' : a.bias < 0 ? '🔴' : '🟡') : ''}</button>`;
+      return `<button data-s="${s}" class="${s === S.sym ? 'on' : ''}"><b>${short(s)}</b> ${fmt(S.live[s])} ${S.trend[s] ? (S.trend[s].on ? '🟢' : '⚪') : ''}</button>`;
   }).join('');
   $('tfs').innerHTML = Object.entries(TF).map(([k, v]) => `<button data-f="${k}" class="${k === S.tf ? 'on' : ''}">${v.n}</button>`).join('');
 }
@@ -1274,7 +1357,7 @@ function planCard(p, dir) {
 }
 function renderLog() { $('log').innerHTML = S.log.length ? S.log.map(x => `<div>${x.replace(/</g, '&lt;')}</div>`).join('') : '아직 없음'; }
 function render() {
-  renderHead();
+  renderHead(); renderTrend();
   const a = S.A[S.sym]; if (!a) return;
   renderSummary();
   const order = a.bias < 0 ? [-1, 1] : [1, -1];
@@ -1660,7 +1743,8 @@ $('runMtf').onclick = async () => {
 function summaryText() {
   const a = S.A[S.sym]; if (!a) return '';
   const pl = (p, n) => p ? `${n}: 진입 ${fmt(p.entry)} / 손절 ${fmt(p.sl)} / 목표 ${p.targets.map(t => fmt(t.p) + '(' + t.rr.toFixed(1) + 'R)').join(', ')}` : `${n}: 없음`;
-  return [`[코인 신호 해설 요청] ${S.sym} ${TF[a.tf].n}, 현재가 ${fmt(S.live[S.sym])}${S.demo ? ' (데모 데이터)' : ''}`,
+  const g = S.trend[S.sym];
+  return [g ? `[추세 신호·일봉] ${g.on ? '보유' : '현금'} · 다음 9시 가격이 ${fmt(g.flip)} ${g.on ? '아래면 팔기' : '넘으면 사기'}` : '', `[코인 신호 해설 요청] ${S.sym} ${TF[a.tf].n}, 현재가 ${fmt(S.live[S.sym])}${S.demo ? ' (데모 데이터)' : ''}`,
     `판정 ${verdict(a)[0]} (점수 ${sign(a.score)})`, ...a.items.map(i => `- ${i.k}: ${i.v > 0 ? '상승' : i.v < 0 ? '하락' : '중립'} (${i.why})`),
     `상승 확정선 ${fmt(a.lines.up)} / 하락 확정선 ${fmt(a.lines.down)}`, pl(a.plans.long, '롱'), pl(a.plans.short, '숏'),
     '이 숫자만 근거로 상승·하락 시나리오를 초보자도 알게 설명하고, 이 신호의 약점을 짚어줘.'].join('\n');
@@ -1681,7 +1765,7 @@ document.addEventListener('click', e => {
     setTimeout(() => { renderHead(); window.scrollTo(0, 0); }, 0);
     document.querySelectorAll('.tab').forEach(x => x.classList.toggle('show', x.id === 't-' + d.t));
     document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
-    scrollTo(0, 0); draw();
+    scrollTo(0, 0); syncTfs(); draw();
   }
   if (d.r) { S.range = +d.r; ranges(); draw(); }
   if (d.layer) { S.opt.show = S.opt.show.includes(d.layer) ? S.opt.show.filter(x => x !== d.layer) : [...S.opt.show, d.layer]; store.set('opt', S.opt); layers(); draw(); }
@@ -1695,13 +1779,14 @@ const LAYERS = { ob: '오더블록·FVG', sr: '지지·저항', tl: '추세선·
 function layers() { $('layers').innerHTML = Object.entries(LAYERS).map(([k, v]) => `<button data-layer="${k}" class="${S.opt.show.includes(k) ? 'on' : ''}" style="padding:5px 9px">${v}</button>`).join(''); }
 function modes() { document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === S.opt.mode)); }
 function ranges() { $('ranges').innerHTML = [60, 120, 240].map(n => `<button data-r="${n}" class="${n === S.range ? 'on' : ''}">${n}봉</button>`).join(''); }
+$('old').ontoggle = syncTfs;
 $('copyAI').onclick = () => copy(summaryText());
 const bind = (id, key, isChk) => {
   const el = $(id);
   if (isChk) el.checked = S.opt[key]; else el.value = S.opt[key];
   el.onchange = () => { S.opt[key] = isChk ? el.checked : el.value.trim(); store.set('opt', S.opt); wake(); };
 };
-bind('sOn', 'on', 1); bind('sBias', 'bias', 1); bind('sSound', 'sound', 1); bind('sWake', 'wake', 1);
+bind('sOn', 'on', 1); bind('sOld', 'old', 1); bind('sBias', 'bias', 1); bind('sSound', 'sound', 1); bind('sWake', 'wake', 1);
 bind('tgT', 'tgT'); bind('tgC', 'tgC'); bind('soso', 'soso');
 $('perm').onclick = async () => {
   if (!window.Notification) return toast('이 브라우저는 알림창을 지원 안 함 → 텔레그램을 써줘');
@@ -1710,7 +1795,7 @@ $('perm').onclick = async () => {
 $('test').onclick = () => fire('테스트 알림');
 addEventListener('resize', draw);
 
-ranges(); layers(); modes(); fillEtf(); renderHead(); renderLog();
+ranges(); layers(); modes(); fillEtf(); renderHead(); renderLog(); syncTfs();
 refresh(); liqSocket();
 setInterval(refresh, 60000);
 setInterval(tick, 5000);
