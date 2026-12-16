@@ -1,0 +1,28 @@
+name: 신호 알림
+on:
+  schedule:
+    - cron: '7 0 * * *'    # 한국 오전 9:07
+    - cron: '47 0 * * *'   # 한국 오전 9:47 (첫 번째가 빠졌을 때 대비)
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['bot/**', '.github/workflows/signal.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: signal
+jobs:
+  signal:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node bot/signal.js
+        env:
+          EVENT: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
+          TG_TOKEN: ${{ secrets.TG_TOKEN }}
+          TG_CHAT: ${{ secrets.TG_CHAT }}
