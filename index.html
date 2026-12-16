@@ -29,7 +29,8 @@ tr:last-child td{border:0}
 td.r{text-align:right}
 #banner{position:sticky;top:0;z-index:5;background:#3a2f12;border:1px solid var(--warn);border-radius:10px;padding:10px;margin-bottom:8px;display:none;white-space:pre-line}
 nav{position:fixed;bottom:0;left:0;right:0;display:flex;gap:6px;padding:8px 12px calc(8px + env(safe-area-inset-bottom));background:#0e1117f2;border-top:1px solid var(--line);z-index:6}
-nav button{flex:1}
+nav button{flex:1;padding-left:0;padding-right:0;white-space:nowrap}
+iframe.ext{width:100%;border:0;border-radius:10px;background:#0b0e14;margin-bottom:6px}
 .tab{display:none}.tab.show{display:block}
 canvas{width:100%;display:block}
 label.chk{display:flex;gap:8px;align-items:center;padding:6px 0}
@@ -69,7 +70,17 @@ a{color:var(--ac)}
     <div id="layers" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px"></div>
     <div class="card" style="padding:4px"><canvas id="cv"></canvas></div>
     <div class="sub">초록/빨강 상자 = 상승/하락 오더블록 · 노랑 상자 = FVG(거래가 비어 있는 구간) · 노랑 점선 = BSL/SSL<br>오른쪽 보라 막대 = 청산 추정(내 계산) · 왼쪽 파란 막대 = 매물대<br>이평선: 노랑 20 · 보라 60 · 청록 120<br>사선: 파랑·주황 = 추세선, 파랑 점선 = 채널, 분홍 = 빗각<br>진입·손절·목표1은 오른쪽 글자로 표시</div>
-    <a class="cg" target="_blank" rel="noopener">코인글래스 히트맵(단무지) 열기</a>
+  </section>
+
+  <section class="tab" id="t-map">
+    <div class="card"><h2 id="lqTitle">청산 지도</h2>
+      <iframe id="lqFrame" class="ext" style="height:340px" title="청산 지도" sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"></iframe>
+      <div class="sub">바이카란텔리(ByKaranteli) 제공 추정치 · 가운데 선이 현재가 · 위(초록) 숏 청산, 아래(빨강) 롱 청산 · 점수에는 안 들어감</div>
+      <a class="cg" target="_blank" rel="noopener">색깔 히트맵(단무지)은 코인글래스에서 열기</a></div>
+    <div class="card"><h2>도미넌스</h2>
+      <div class="row"><button data-dom="USDT.D" class="on">테더 USDT.D</button><button data-dom="BTC.D">비트 BTC.D</button></div>
+      <iframe id="domFrame" class="ext" style="height:420px" title="도미넌스 차트" sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"></iframe>
+      <div class="sub" id="domNow"></div></div>
   </section>
 
   <section class="tab" id="t-bt">
@@ -110,7 +121,7 @@ a{color:var(--ac)}
   <div class="sub" style="text-align:center;padding:8px">참고용 분석이며 매매 추천이 아닙니다.</div>
 </main>
 <nav>
-  <button data-t="sig" class="on">신호</button><button data-t="chart">차트</button><button data-t="bt">검증</button><button data-t="set">설정</button>
+  <button data-t="sig" class="on">신호</button><button data-t="chart">차트</button><button data-t="map">청산·도미</button><button data-t="bt">검증</button><button data-t="set">설정</button>
 </nav>
 <script>
 // 추가 지표. 모두 넘겨받은 캔들(마감된 봉)만 사용
@@ -1055,6 +1066,8 @@ const sign = v => (v > 0 ? '+' : '') + v;
 
 /* ---------- 화면 ---------- */
 function renderHead() {
+  $('domNow').textContent = domText() ? `점수에 쓰는 값: ${domText()} (24시간) · 코인게코 기준이라 위 차트 숫자와 조금 달라` : '점수에 쓰는 값을 못 불러옴';
+  showMaps();
   document.querySelectorAll('.cg').forEach(e => e.href = 'https://www.coinglass.com/pro/futures/LiquidationHeatMap?coin=' + short(S.sym));
   $('syms').innerHTML = SYMS.map(s => {
     const a = S.A[s];
@@ -1063,6 +1076,19 @@ function renderHead() {
   $('tfs').innerHTML = Object.entries(TF).map(([k, v]) => `<button data-f="${k}" class="${k === S.tf ? 'on' : ''}">${v.n}</button>`).join('');
 }
 const verdict = a => a.bias > 0 ? ['롱 우선', 'up'] : a.bias < 0 ? ['숏 우선', 'dn'] : ['관망', 'warn'];
+// 바깥 사이트 화면: 탭을 볼 때만 불러오고, 주소가 바뀔 때만 다시 불러옴
+let domSym = 'USDT.D';
+function showMaps() {
+  if (!$('t-map').classList.contains('show') || S.demo) return;
+  const load = (id, src) => { const f = $(id); if (f.getAttribute('src') !== src) f.setAttribute('src', src); };
+  $('lqTitle').textContent = short(S.sym) + ' 청산 지도';
+  load('lqFrame', 'https://bykaranteli.com/embed/liqmap/' + short(S.sym));
+  load('domFrame', `https://s.tradingview.com/widgetembed/?symbol=CRYPTOCAP%3A${domSym}&interval=${{ '15m': '15', '1h': '60', '4h': '240', '1d': 'D' }[S.tf]}&theme=dark&style=1&locale=kr&hidesidetoolbar=1&saveimage=0`);
+}
+function domText() {
+  const d = domFor(), arrow = v => (v >= 0 ? '▲' : '▼') + Math.abs(v).toFixed(2);
+  return d ? `테더.D ${d.usdtD.toFixed(2)}% ${arrow(d.usdtChg)} · BTC.D ${d.btcD.toFixed(2)}% ${arrow(d.btcChg)}` : '';
+}
 function renderSummary() {
   const a = S.A[S.sym]; if (!a) return;
   const price = S.live[S.sym], [v, cls] = verdict(a);
@@ -1070,6 +1096,7 @@ function renderSummary() {
   $('summary').innerHTML = `<h2>${short(S.sym)} · ${TF[a.tf].n}${S.demo ? ' · 데모' : ''}</h2>
     <div class="big ${cls}">${v} <span style="font-size:14px">점수 ${sign(a.score)}</span></div>
     <div>현재가 <b>${fmt(price)}</b></div>
+    <div class="sub">${domText() ? domText() + ' (24시간)' : S.demo ? '' : '도미넌스 불러오기 실패'}</div>
     <table style="margin-top:6px">${line('상승 확정선', a.lines.up, '종가로 넘으면')}${line('하락 확정선', a.lines.down, '종가로 깨면')}</table>`;
 }
 function planCard(p, dir) {
@@ -1301,7 +1328,9 @@ document.addEventListener('click', e => {
   const d = b.dataset;
   if (d.s) { S.sym = d.s; store.set('sym', d.s); $('bt').textContent = ''; $('eq').style.height = '0'; render(); }
   if (d.f && d.f !== S.tf) { S.tf = d.f; store.set('tf', d.f); $('bt').textContent = ''; $('eq').style.height = '0'; $('status').textContent = '불러오는 중…'; reanalyze(); }
+  if (d.dom) { domSym = d.dom; document.querySelectorAll('[data-dom]').forEach(x => x.classList.toggle('on', x === b)); showMaps(); }
   if (d.t) {
+    setTimeout(() => { renderHead(); window.scrollTo(0, 0); }, 0);
     document.querySelectorAll('.tab').forEach(x => x.classList.toggle('show', x.id === 't-' + d.t));
     document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
     scrollTo(0, 0); draw();
