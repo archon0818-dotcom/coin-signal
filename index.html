@@ -92,6 +92,8 @@ summary .sub{font-weight:400}
   </section>
 
   <section class="tab" id="t-bt">
+    <div class="card"><h2>선물·단타 검증 (같은 추세 규칙)</h2><div class="sub">신호 바뀔 때 내 돈 전부 × 배율. 수수료 편도 0.05%, 펀딩비는 롱 연 30% 냄·숏 0 받음(빡센 가정). 청산되면 0원. 몇 분 걸려.</div>
+      <button id="runFut">선물 검증 실행</button><div class="sub" id="futStat"></div><div id="fut"></div></div>
     <div class="card"><h2>추세 따라가기 검증 (일봉 · 현물)</h2><div class="sub">2018년부터 BTC·ETH. 추세 위면 들고, 아래면 현금. 사고팔 때마다 0.1% 뺌. 통과 기준은 미리 정해둠.</div>
       <button id="runTrend">추세 검증 실행</button><div class="sub" id="trendStat"></div><div id="trend"></div></div>
     <div class="card"><h2>백테스트 (현재 종목·시간봉, 최근 1500봉)</h2>
@@ -793,6 +795,48 @@ const Engine = (() => {
     return { on: pos[n - 1], mas, flip, since: c[s].t, sinceP: c[s].c, open, trades, last: c[n - 1], win: w.length, avgWin: avg(w), avgLoss: avg(l) };
   }
 
+  // ---- 선물: 신호가 바뀌면 (내 돈 전부 × L배)로 들어가 다음 신호까지 그대로. 청산되면 0 ----
+  function voteSig(c) { // 20·50·100봉 평균 중 2개 이상 위 = 1
+    let a = 0, b = 0, d = 0;
+    return c.map((k, i) => {
+      a += k.c; b += k.c; d += k.c;
+      if (i >= 20) a -= c[i - 20].c; if (i >= 50) b -= c[i - 50].c; if (i >= 100) d -= c[i - 100].c;
+      return (i >= 19 && k.c > a / 20 ? 1 : 0) + (i >= 49 && k.c > b / 50 ? 1 : 0) + (i >= 99 && k.c > d / 100 ? 1 : 0) >= 2 ? 1 : 0;
+    });
+  }
+  // sig[i] = i봉 종가에 정한 포지션(1 롱, 0 현금, -1 숏). fund = 롱이 봉마다 내는 비율, recv = 숏이 받는 비율
+  function futRun(c, sig, a, b, { L = 1, fee = 0.0005, fund = 0, recv = 0, mm = 0.005 } = {}) {
+    let eq = 1, peak = 1, mdd = 0, liq = 0, trades = 0, win = 0, sw = 0, sl = 0;
+    const mark = v => { if (v > peak) peak = v; else if (1 - v / peak > mdd) mdd = 1 - v / peak; };
+    for (let s = a; s < b;) {
+      const p = sig[s];
+      let end = s + 1; while (end < b && sig[end] === p) end++;
+      if (!p) { s = end; continue; }
+      const P0 = c[s].c; let paid = fee * L, val = 1 - paid, dead = false;
+      for (let k = s + 1; k <= end; k++) {
+        const worst = p > 0 ? c[k].l : c[k].h;
+        if (1 - paid + p * L * (worst / P0 - 1) <= mm * L * worst / P0) { dead = true; break; }
+        paid += (p > 0 ? fund : -recv) * L * c[k].c / P0;
+        val = 1 - paid + p * L * (c[k].c / P0 - 1);
+        mark(eq * Math.max(0, val));
+      }
+      const ret = dead ? -1 : Math.max(-1, val - fee * L * c[end].c / P0 - 1);
+      if (dead) liq++;
+      trades++; if (ret > 0) { win++; sw += ret; } else sl += ret;
+      eq *= 1 + ret; mark(eq);
+      s = end;
+    }
+    return { mult: eq, mdd, liq, trades, win, avgWin: win ? sw / win : 0, avgLoss: trades > win ? sl / (trades - win) : 0 };
+  }
+  // both: 신호 없을 때 현금 대신 숏
+  function futTest(c, { L = 1, both = false, fee = 0.0005, yearFund = 0.3, barsPerYear = 365, from = 200, split = Date.UTC(2022, 0, 1) } = {}) {
+    const sig = voteSig(c).map(x => x ? 1 : both ? -1 : 0), end = c.length - 1;
+    let cut = c.findIndex(k => k.t >= split);
+    if (cut < from + 500) cut = (from + end) >> 1; // 기간이 짧으면 반으로
+    const o = { L, fee, fund: yearFund / barsPerYear };
+    return { all: futRun(c, sig, from, end, o), front: futRun(c, sig, from, cut, o), back: futRun(c, sig, cut, end, o), from: c[from].t, cut: c[cut].t, now: sig[end] };
+  }
+
   // 4시간 방향·구간 + 15분 타이밍 검증. 신호는 4시간봉이 마감될 때만 만들고, 체결은 15분봉으로 따라감
   //  limit : 4시간 오더블록 중간에 지정가 (기존 방식)
   //  time4 : 가격이 4시간 구간에 닿은 뒤 15분 MSS가 방향대로 나오면 종가 진입, 손절·목표는 4시간 그대로
@@ -930,7 +974,7 @@ const Engine = (() => {
     return { p: prob(norm(feat(c.length - 1))), acc, base, n, H, valid: acc - base >= Math.max(0.03, se), need: Math.max(0.03, se) };
   }
 
-  return { analyze, backtest, mtf, trendPos, trendTest, trendSignal, ml, pivots, structure, fvgs, orderBlocks, smt, liqMap, avgRange, stats };
+  return { analyze, backtest, mtf, trendPos, trendTest, trendSignal, voteSig, futRun, futTest, ml, pivots, structure, fvgs, orderBlocks, smt, liqMap, avgRange, stats };
 })();
 
 </script>
@@ -1663,6 +1707,47 @@ function tpTables(all) {
     <h2 style="margin-top:14px">익절 방식별 손익</h2><table>${head('방식')}${money}</table>`;
 }
 const TREND = [['hold', '그냥 들고 있기', '비교용'], ['vote', '★ 이평선 3개', '20·50·100일 중 2개 위면 보유'], ['ma50', '50일선', ''], ['ma100', '100일선', ''], ['ma200', '200일선', ''], ['brk', '돌파', '20일 고점 돌파 매수 · 10일 저점 이탈 매도']];
+const FUT = [];
+for (const both of [false, true]) for (const L of [1, 2, 3, 10]) FUT.push({ L, both, name: `${both ? '롱+숏' : '롱만'} ${L}배` });
+const SCALP = [['4h', '4시간봉', 6 * 3600, 6 * 365], ['1h', '1시간봉', 24 * 3600, 24 * 365], ['15m', '15분봉 (3년)', 96 * 1095, 96 * 365]];
+$('runFut').onclick = async () => {
+  if (S.demo) return toast('데모 데이터에서는 안 돼');
+  const btn = $('runFut'), stat = t => $('futStat').textContent = t;
+  btn.disabled = true; $('fut').textContent = '';
+  try {
+    const day = {}, spot = {};
+    for (const sym of SYMS) {
+      const c = await history(sym, '1d', 3600, n => stat(`${short(sym)} 일봉 ${n}봉`), true);
+      day[sym] = FUT.map(f => Engine.futTest(c, f)); spot[sym] = Engine.trendTest(c, { shifts: 0 }).rows.vote;
+    }
+    const money = m => m <= 0 ? '0원' : m < 0.01 ? '1만 미만' : `${Math.round(m * 100).toLocaleString()}만`;
+    const cell = r => `<td class="r"><b>${money(r.all.mult)}</b><div class="sub">낙폭 -${Math.round(r.all.mdd * 100)}%</div><div class="sub">앞 ${money(r.front.mult)}</div><div class="sub">뒤 ${money(r.back.mult)}</div><div class="${r.all.liq ? 'dn' : 'sub'}" style="font-size:12px">청산 ${r.all.liq}번</div></td>`;
+    const check = (i, needSpot) => SYMS.every(s => { const r = day[s][i]; return r.front.mult > 1 && r.back.mult > 1 && r.all.liq === 0 && r.all.mdd <= 0.7 && (!needSpot || r.back.mult > spot[s].back.mult); });
+    const passed = FUT.filter((f, i) => check(i, true)).map(f => f.name);
+    const table = () => `<table><tr><td class="sub">일봉</td><td class="r sub">BTC</td><td class="r sub">ETH</td></tr>${FUT.map((f, i) => `<tr><td>${f.name}<div class="sub">${check(i, true) ? '✅ 합격' : '❌'}</div></td>${cell(day.BTCUSDT[i])}${cell(day.ETHUSDT[i])}</tr>`).join('')}</table>`;
+    const head = `<div class="sub">100만원 시작 · 2018.3~지금 · 앞 = ~2021, 뒤 = 2022~ · 비교(현물 추세 2022~): BTC ${money(spot.BTCUSDT.back.mult)}, ETH ${money(spot.ETHUSDT.back.mult)}</div>`;
+    const verdict = `<div class="warn"><b>일봉 선물 합격: ${passed.length ? passed.join(', ') : '없음'}</b><br>조건: 4칸 모두 이익 · 청산 0 · 낙폭 -70% 이내 · 2022~ 현물보다 많이</div>`;
+    $('fut').innerHTML = head + table() + verdict;
+    // 단타: 같은 규칙을 짧은 봉에 (1배)
+    const rows = [];
+    for (const [tf, label, bars, perYear] of SCALP) {
+      const res = {};
+      for (const sym of SYMS) {
+        const c = await history(sym, tf, bars, n => stat(`단타: ${short(sym)} ${label} ${n.toLocaleString()}봉`), true);
+        stat(`단타: ${short(sym)} ${label} 계산 중`); await new Promise(r => setTimeout(r, 30));
+        res[sym] = [false, true].map(both => ({ net: Engine.futTest(c, { both, barsPerYear: perYear }), gross: Engine.futTest(c, { both, barsPerYear: perYear, fee: 0, yearFund: 0 }) }));
+      }
+      [0, 1].forEach(k => {
+        const ok = SYMS.every(s => { const r = res[s][k].net; return r.front.mult > 1 && r.back.mult > 1 && r.all.liq === 0 && r.all.mdd <= 0.7; });
+        const td = s => { const { net, gross } = res[s][k]; return `<td class="r"><b>${money(net.all.mult)}</b><div class="sub">앞 ${money(net.front.mult)}</div><div class="sub">뒤 ${money(net.back.mult)}</div><div class="sub">낙폭 -${Math.round(net.all.mdd * 100)}%</div><div class="sub">매매 ${net.all.trades.toLocaleString()}번</div><div class="sub">수수료·펀딩 0이면 ${money(gross.all.mult)}</div></td>`; };
+        rows.push(`<tr><td>${label}<div class="sub">${k ? '롱+숏' : '롱만'} 1배</div><div class="sub">${ok ? '✅ 합격' : '❌'}</div></td>${td('BTCUSDT')}${td('ETHUSDT')}</tr>`);
+      });
+      $('fut').innerHTML = head + table() + verdict + `<table style="margin-top:10px"><tr><td class="sub">단타</td><td class="r sub">BTC</td><td class="r sub">ETH</td></tr>${rows.join('')}</table>`;
+    }
+    stat('검증 끝 ✅');
+  } catch (e) { stat('중간에 실패: ' + e.message + ' → 다시 눌러줘'); }
+  btn.disabled = false;
+};
 $('runTrend').onclick = async () => {
   if (S.demo) return toast('데모 데이터에서는 안 돼');
   const btn = $('runTrend'), stat = t => $('trendStat').textContent = t;
