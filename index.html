@@ -50,8 +50,9 @@ summary .sub{font-weight:400}
 </header>
 <main>
   <section class="tab show" id="t-sig">
+    <div class="row"><button data-fut="0">현물</button><button data-fut="1">선물</button></div>
     <div class="card" id="trendSig"><span class="sub">일봉 받는 중…</span></div>
-    <div class="card warn" style="font-size:13px"><b>알고 써</b><br>· 현물만. 선물·레버리지로 하면 이 검증은 해당 없음<br>· 중간에 반토막 넘게 빠진 적 있음<br>· 과거에 됐다고 앞으로 된다는 보장 없음<br>· 바이낸스 달러 가격 기준 → 원화 거래소는 환율·김프만큼 다를 수 있음</div>
+    <div class="card warn" id="warnBox" style="font-size:13px"><b>알고 써</b><br>· 현물만. 선물·레버리지로 하면 이 검증은 해당 없음<br>· 중간에 반토막 넘게 빠진 적 있음<br>· 과거에 됐다고 앞으로 된다는 보장 없음<br>· 바이낸스 달러 가격 기준 → 원화 거래소는 환율·김프만큼 다를 수 있음</div>
     <div class="card" id="trendHist"></div>
     <div class="card"><h2>알림 기록</h2><div id="log" class="sub">아직 없음</div></div>
     <details id="old"><summary>차트 참고용 (예전 단타 분석)<div class="sub">검증에서 동전던지기~손해였어. 매매 신호 아님.</div></summary>
@@ -989,7 +990,7 @@ const store = {
 };
 const S = {
   sym: store.get('sym', 'BTCUSDT'), tf: store.get('tf', '1h'), range: 120,
-  opt: Object.assign({ old: false, mode: 'all', show: ['ob', 'sr', 'tl', 'ma', 'liq'], on: true, bias: true, sound: true, wake: false, tgT: '', tgC: '', soso: '' }, store.get('opt', {})),
+  opt: Object.assign({ fut: false, lev: 1, old: false, mode: 'all', show: ['ob', 'sr', 'tl', 'ma', 'liq'], on: true, bias: true, sound: true, wake: false, tgT: '', tgC: '', soso: '' }, store.get('opt', {})),
   etf: store.get('etf', {}), watch: store.get('watch', {}), log: store.get('log', []),
   td: {}, trend: {}, dom: null, domAt: 0, fine: {}, data: {}, A: {}, live: {}, ex: {}, ai: {}, liqRT: { BTCUSDT: [0, 0], ETHUSDT: [0, 0] }, demo: false, source: '선물', gen: 0
 };
@@ -1306,10 +1307,11 @@ async function loadTrend() {
       if (demo !== S.demo) return;
       const g = Engine.trendSignal(c);
       g.perf = Engine.trendTest(c, { shifts: 0 });
+      g.fut = [1, 2, 3].map(L => Engine.futTest(c, { L, both: true }));
       S.td[sym] = c; S.trend[sym] = g;
       if (!demo) {
         const seen = store.get('trendSeen', {});
-        if (S.opt.on && seen[sym] !== undefined && seen[sym] !== g.on) fire(`[${short(sym)} 추세] ${g.on ? '🟢 사기 신호' : '⚪ 팔기 신호'} · ${day(g.since)} 오전 9시 가격 ${fmt(g.sinceP)}`);
+        if (S.opt.on && seen[sym] !== undefined && seen[sym] !== g.on) fire(`[${short(sym)} 추세] ${S.opt.fut ? (g.on ? '🟢 롱 신호' : '🔴 숏 신호 (선물은 검증 불합격)') : g.on ? '🟢 사기 신호' : '⚪ 팔기 신호'} · ${day(g.since)} 오전 9시 가격 ${fmt(g.sinceP)}`);
         seen[sym] = g.on; store.set('trendSeen', seen);
       }
       renderHead(); renderTrend();
@@ -1320,10 +1322,35 @@ async function loadTrend() {
 }
 // 일봉의 t는 시작 시각(09시). 판정은 하루 뒤 09시 마감 때
 const day = t => new Date(t + 864e5).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul', year: '2-digit', month: 'numeric', day: 'numeric' });
+const WARN = [$('warnBox').innerHTML, '<b>선물은 알고 써</b><br>· <b>검증 불합격</b>: 현물 규칙보다 덜 벌고 더 크게 빠졌음<br>· 청산되면 그 돈은 0원<br>· 펀딩비는 연 30% 낸다고 빡세게 계산 (숏이 받는 건 0)<br>· 신호는 9시 가격으로만 바뀜 → 그 전에 청산될 수 있음'];
+function renderFut(g, price) {
+  const L = S.opt.lev, side = g.on ? 1 : -1, liq = side > 0 ? price * (1 - 1 / L + 0.005) : price * (1 + 1 / L - 0.005);
+  const never = side > 0 && L === 1, early = !never && (side > 0 ? liq >= g.flip : liq <= g.flip);
+  const next = new Date(g.last.t + 2 * 864e5).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric' });
+  const moved = Math.round((price / g.sinceP - 1) * 100);
+  $('trendSig').innerHTML = `<h2>${short(S.sym)} · 선물 (일봉 추세)${S.demo ? ' · 데모' : ''}</h2>
+    <div class="dn"><b>⚠ 검증 불합격</b></div>
+    <div class="big ${side > 0 ? 'up' : 'dn'}">${side > 0 ? '🟢 롱' : '🔴 숏'} <span style="font-size:14px">규칙상 방향</span></div>
+    <div class="sub">${day(g.since)} ${fmt(g.sinceP)}에서 신호 → 지금 ${fmt(price)} (${moved >= 0 ? '+' : ''}${moved}% 움직임)</div>
+    <div style="margin-top:8px">${next} 오전 9시 가격 <b>${fmt(g.flip)}</b> ${side > 0 ? '아래면 → 숏으로' : '넘으면 → 롱으로'}</div>
+    <div class="row" style="margin-top:8px">${[1, 2, 3].map(n => `<button data-lev="${n}" class="${n === L ? 'on' : ''}">${n}배</button>`).join('')}</div>
+    <div>지금 ${L}배로 들어가면 청산가</div>
+    <div class="big dn">${never ? '사실상 없음' : fmt(liq)}</div>
+    ${never ? '' : `<div class="sub">지금 가격에서 ${pct(liq, price)} · 대략값 (거래소 값과 조금 다름)</div>`}
+    ${early ? `<div class="dn" style="margin-top:6px"><b>신호가 바뀌기(${fmt(g.flip)}) 전에 청산돼</b></div>` : ''}`;
+  const money = m => m <= 0 ? '0원' : m < 0.01 ? '1만 미만' : `${Math.round(m * 100).toLocaleString()}만`, v = g.perf.rows.vote;
+  const row = (n, m, b, d) => `<tr><td>${n}</td><td class="r">${money(m)}</td><td class="r">${money(b)}</td><td class="r">-${Math.round(d * 100)}%</td></tr>`;
+  $('trendHist').innerHTML = `<h2>과거 성적 · 100만원 · 2018.3~지금</h2><table><tr><td></td><td class="r sub">전체</td><td class="r sub">2022~</td><td class="r sub">최대 하락</td></tr>
+    ${g.fut.map((r, i) => row(`선물 ${i + 1}배`, r.all.mult, r.back.mult, r.all.mdd)).join('')}${row('<b>현물</b>', v.all.mult, v.back.mult, v.all.mdd)}</table>
+    <div class="sub">선물 = 롱+숏. 배율을 올릴수록 남는 돈이 줄었어.</div>`;
+}
 function renderTrend() {
   const g = S.trend[S.sym];
+  document.querySelectorAll('[data-fut]').forEach(b => b.classList.toggle('on', !!+b.dataset.fut === S.opt.fut));
+  $('warnBox').innerHTML = WARN[S.opt.fut ? 1 : 0];
   if (!g) { $('trendSig').innerHTML = '<span class="sub">일봉 받는 중…</span>'; $('trendHist').innerHTML = ''; return; }
   const price = S.live[S.sym] ?? g.last.c;
+  if (S.opt.fut) return renderFut(g, price);
   const next = new Date(g.last.t + 2 * 864e5).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric' });
   $('trendSig').innerHTML = `<h2>${short(S.sym)} · 추세 신호${S.demo ? ' · 데모' : ''}</h2>
     <div class="big ${g.on ? 'up' : 'warn'}">${g.on ? '🟢 보유' : '⚪ 현금 (아직 사지 마)'}</div>
@@ -1355,7 +1382,7 @@ function renderHead() {
   showMaps();
   document.querySelectorAll('.cg').forEach(e => e.href = 'https://www.coinglass.com/pro/futures/LiquidationHeatMap?coin=' + short(S.sym));
   $('syms').innerHTML = SYMS.map(s => {
-      return `<button data-s="${s}" class="${s === S.sym ? 'on' : ''}"><b>${short(s)}</b> ${fmt(S.live[s])} ${S.trend[s] ? (S.trend[s].on ? '🟢' : '⚪') : ''}</button>`;
+      return `<button data-s="${s}" class="${s === S.sym ? 'on' : ''}"><b>${short(s)}</b> ${fmt(S.live[s])} ${S.trend[s] ? (S.trend[s].on ? '🟢' : S.opt.fut ? '🔴' : '⚪') : ''}</button>`;
   }).join('');
   $('tfs').innerHTML = Object.entries(TF).map(([k, v]) => `<button data-f="${k}" class="${k === S.tf ? 'on' : ''}">${v.n}</button>`).join('');
 }
@@ -1829,7 +1856,7 @@ function summaryText() {
   const a = S.A[S.sym]; if (!a) return '';
   const pl = (p, n) => p ? `${n}: 진입 ${fmt(p.entry)} / 손절 ${fmt(p.sl)} / 목표 ${p.targets.map(t => fmt(t.p) + '(' + t.rr.toFixed(1) + 'R)').join(', ')}` : `${n}: 없음`;
   const g = S.trend[S.sym];
-  return [g ? `[추세 신호·일봉] ${g.on ? '보유' : '현금'} · 다음 9시 가격이 ${fmt(g.flip)} ${g.on ? '아래면 팔기' : '넘으면 사기'}` : '', `[코인 신호 해설 요청] ${S.sym} ${TF[a.tf].n}, 현재가 ${fmt(S.live[S.sym])}${S.demo ? ' (데모 데이터)' : ''}`,
+  return [g ? `[추세 신호·일봉] ${S.opt.fut ? (g.on ? '선물 롱' : '선물 숏 (검증 불합격)') : g.on ? '보유' : '현금'} · 다음 9시 가격이 ${fmt(g.flip)} ${S.opt.fut ? (g.on ? '아래면 숏' : '넘으면 롱') : g.on ? '아래면 팔기' : '넘으면 사기'}` : '', `[코인 신호 해설 요청] ${S.sym} ${TF[a.tf].n}, 현재가 ${fmt(S.live[S.sym])}${S.demo ? ' (데모 데이터)' : ''}`,
     `판정 ${verdict(a)[0]} (점수 ${sign(a.score)})`, ...a.items.map(i => `- ${i.k}: ${i.v > 0 ? '상승' : i.v < 0 ? '하락' : '중립'} (${i.why})`),
     `상승 확정선 ${fmt(a.lines.up)} / 하락 확정선 ${fmt(a.lines.down)}`, pl(a.plans.long, '롱'), pl(a.plans.short, '숏'),
     '이 숫자만 근거로 상승·하락 시나리오를 초보자도 알게 설명하고, 이 신호의 약점을 짚어줘.'].join('\n');
@@ -1855,6 +1882,8 @@ document.addEventListener('click', e => {
   if (d.r) { S.range = +d.r; ranges(); draw(); }
   if (d.layer) { S.opt.show = S.opt.show.includes(d.layer) ? S.opt.show.filter(x => x !== d.layer) : [...S.opt.show, d.layer]; store.set('opt', S.opt); layers(); draw(); }
   if (d.mode && d.mode !== S.opt.mode) { S.opt.mode = d.mode; store.set('opt', S.opt); modes(); $('bt').textContent = ''; $('eq').style.height = '0'; reanalyze(); }
+  if (d.fut !== undefined) { S.opt.fut = !!+d.fut; store.set('opt', S.opt); renderHead(); renderTrend(); }
+  if (d.lev) { S.opt.lev = +d.lev; store.set('opt', S.opt); renderTrend(); }
   if (d.copy) {
     const a = S.A[S.sym], p = d.copy > 0 ? a.plans.long : a.plans.short;
     copy(`${S.sym} ${d.copy > 0 ? '롱' : '숏'} | 진입 ${p.entry.toFixed(2)} | 손절 ${p.sl.toFixed(2)} | ${p.targets.map((t, i) => `${i + 1}차 ${t.p.toFixed(2)}`).join(' / ')}`);
