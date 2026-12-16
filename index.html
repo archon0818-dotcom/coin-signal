@@ -93,6 +93,8 @@ a{color:var(--ac)}
     <div class="card"><h2>긴 기간 검증</h2>
       <div class="sub">15분봉 1년 · 1시간봉 3년 · 4시간봉 3년 · 일봉 약 3년. 몇 분 걸려. 끝날 때까지 이 화면 그대로 두기.</div>
       <button id="runLong">긴 검증 실행</button><div class="sub" id="longStat"></div><div id="long"></div></div>
+    <div class="card"><h2>4시간 방향 + 15분 타이밍 검증</h2><div class="sub">BTC·ETH 3년. 4시간봉으로 방향·구간을 정하고 15분봉으로 들어감. 몇 분 걸려. 끝날 때까지 이 화면 그대로 두기.</div>
+      <button id="runMtf">15분 타이밍 검증 실행</button><div class="sub" id="mtfStat"></div><div id="mtf"></div></div>
     <div class="card"><h2>전체 검증 (BTC·ETH × 4개 시간봉)</h2>
       <button id="runAll">전체 실행</button>
       <div id="all" style="margin-top:8px"></div>
@@ -711,6 +713,74 @@ const Engine = (() => {
     return { ...stats(trades), trades };
   }
 
+  // 4시간 방향·구간 + 15분 타이밍 검증. 신호는 4시간봉이 마감될 때만 만들고, 체결은 15분봉으로 따라감
+  //  limit : 4시간 오더블록 중간에 지정가 (기존 방식)
+  //  time4 : 가격이 4시간 구간에 닿은 뒤 15분 MSS가 방향대로 나오면 종가 진입, 손절·목표는 4시간 그대로
+  //  time15: 같은 타이밍, 손절은 15분 저점(고점) 밖, 목표 2R (단타)
+  function mtf(c4, c15, other, htf, opt = {}) {
+    const fee = opt.fee ?? 0.0008, WIN = 300, H4 = 144e5, M15 = 9e5;
+    const oIdx = new Map((other || []).map((x, i) => [x.t, i]));
+    const sig = new Array(c4.length).fill(null);
+    let hk = 0;
+    for (let i = WIN; i < c4.length; i++) {
+      if (opt.progress && i % 500 === 0) opt.progress(i / c4.length);
+      const k = c4[i], j = oIdx.get(k.t);
+      const ow = j === undefined ? null : other.slice(Math.max(0, j - WIN + 1), j + 1);
+      while (htf && hk < htf.length && htf[hk].ct <= k.ct) hk++;
+      const a = analyze(c4.slice(i - WIN + 1, i + 1), ow, htf ? htf.slice(Math.max(0, hk - 100), hk) : null, { mode: opt.mode });
+      if (!a.bias) continue;
+      const p = a.bias === 1 ? a.plans.long : a.plans.short;
+      if (p && (k.c - p.entry) * p.dir > 0) sig[i] = { dir: p.dir, lo: p.lo, hi: p.hi, entry: p.entry, sl: p.sl, tp: p.targets[0].p };
+    }
+    // 15분 MSS (스윙은 오른쪽 3봉이 지난 뒤에만 쓰므로 미래 참조 없음)
+    const mss = new Map(structure(c15, pivots(c15), avgRange(c15)).events.filter(e => e.type === 'MSS').map(e => [e.i, e.dir]));
+    const run = kind => {
+      const trades = [];
+      let w = null, pos = null, i = 0;
+      const close = price => {
+        const risk = Math.abs(pos.entry - pos.sl), cost = pos.entry * fee / risk;
+        trades.push({ t: pos.at, r: (price - pos.entry) * pos.dir / risk - cost, cost, dir: pos.dir });
+        pos = null;
+      };
+      for (let j = 0; j < c15.length; j++) {
+        const k = c15[j];
+        if (w && k.t - w.made >= 20 * H4) w = null;
+        for (; i < c4.length && c4[i].ct < k.t; i++)
+          if (!pos && !w && sig[i] && k.t - c4[i].ct < H4) w = { ...sig[i], made: c4[i].ct, touched: false, ext: null };
+        if (pos) {
+          const d = pos.dir;
+          if (d === 1 ? k.l <= pos.sl : k.h >= pos.sl) close(pos.sl);
+          else if (d === 1 ? k.h >= pos.tp : k.l <= pos.tp) close(pos.tp);
+          else if (k.t - pos.at >= pos.max) close(k.c);
+          continue;
+        }
+        if (!w) continue;
+        const d = w.dir, hitTp = d === 1 ? k.h >= w.tp : k.l <= w.tp;
+        if (kind === 'limit') {
+          if (d === 1 ? k.l <= w.entry : k.h >= w.entry) {
+            pos = { dir: d, entry: w.entry, sl: w.sl, tp: w.tp, at: k.t, max: 100 * H4 }; w = null;
+            if (d === 1 ? k.l <= pos.sl : k.h >= pos.sl) close(pos.sl);
+          } else if (hitTp) w = null;
+          continue;
+        }
+        if (hitTp || (d === 1 ? k.l <= w.sl : k.h >= w.sl)) { w = null; continue; } // 진입 전에 목표 도달·구간 깨짐 → 취소
+        if (d === 1 ? k.l <= w.hi : k.h >= w.lo) w.touched = true;
+        if (!w.touched) continue;
+        w.ext = d === 1 ? Math.min(w.ext ?? k.l, k.l) : Math.max(w.ext ?? k.h, k.h);
+        if (mss.get(j) !== d) continue;
+        const tight = kind === 'time15';
+        const sl = tight ? w.ext - d * 0.25 * avgRange(c15.slice(Math.max(0, j - 49), j + 1)) : w.sl;
+        const risk = (k.c - sl) * d;
+        const tp = tight ? k.c + d * 2 * risk : w.tp;
+        if (risk <= 0 || (tp - k.c) * d < risk) continue;
+        pos = { dir: d, entry: k.c, sl, tp, at: k.t, max: 100 * (tight ? M15 : H4) }; w = null;
+      }
+      return trades;
+    };
+    return { limit: run('limit'), time4: run('time4'), time15: run('time15') };
+  }
+
+
   // 가벼운 AI: 로지스틱 회귀. 앞 70% 학습, 뒤 30% 검증 (H봉 뒤 상승 여부)
   function ml(c, other, H = 3) {
     if (c.length < 400) return null;
@@ -754,7 +824,7 @@ const Engine = (() => {
     return { p: prob(norm(feat(c.length - 1))), acc, base, n, H, valid: acc - base >= Math.max(0.03, se), need: Math.max(0.03, se) };
   }
 
-  return { analyze, backtest, ml, pivots, structure, fvgs, orderBlocks, smt, liqMap, avgRange, stats };
+  return { analyze, backtest, mtf, ml, pivots, structure, fvgs, orderBlocks, smt, liqMap, avgRange, stats };
 })();
 
 </script>
@@ -1282,7 +1352,7 @@ $('runBT').onclick = () => {
 $('runAll').onclick = async () => {
   if (S.demo) return toast('데모 데이터에서는 안 돼');
   const btn = $('runAll'), rows = [], good = { base: 0, all: 0 }, sum = { base: 0, all: 0 };
-  btn.disabled = true;
+  btn.disabled = true; $('runMtf').disabled = true;
   const won = s => +s.total.toFixed(1);
   const part = (label, s) => `<div class="${won(s) > 0 ? 'up' : won(s) < 0 ? 'dn' : ''}">${label} ${s.n ? sign(won(s)) + '만' : '-'} <span class="sub">${s.n}건</span></div>`;
   const show = note => $('all').innerHTML = `<table><tr><td class="sub">조합</td><td class="r sub">기본</td><td class="r sub">전체 지표</td></tr>${rows.join('')}</table><div class="warn">${note}</div>`;
@@ -1310,7 +1380,7 @@ $('runAll').onclick = async () => {
     }
     show(`앞·뒤 둘 다 이익: 기본 ${good.base}/8 · 전체 지표 ${good.all}/8<br>합계: 기본 ${sign(+sum.base.toFixed(1))}만 · 전체 지표 ${sign(+sum.all.toFixed(1))}만`);
   } catch (e) { show('중간에 실패: ' + e.message + ' → 다시 눌러줘'); }
-  btn.disabled = false;
+  btn.disabled = false; $('runMtf').disabled = false;
 };
 
 /* ---------- 긴 기간 검증 (계산은 별도 작업자에서 돌려 화면이 안 멈춤) ---------- */
@@ -1332,8 +1402,9 @@ async function history(sym, tf, bars, note) {
 }
 function btWorker() {
   const src = $('engine').textContent + `
-onmessage = e => { const { c, o, htf, mode } = e.data;
-  try { postMessage({ trades: Engine.backtest(c, o, htf, { mode, progress: p => postMessage({ p }) }).trades }); }
+onmessage = e => { const { c, o, htf, mode, c15 } = e.data;
+  try { const opt = { mode, progress: p => postMessage({ p }) };
+    postMessage({ trades: c15 ? Engine.mtf(c, c15, o, htf, opt) : Engine.backtest(c, o, htf, opt).trades }); }
   catch (err) { postMessage({ err: err.message }); } };`;
   return new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
 }
@@ -1354,8 +1425,8 @@ function luck(trades) {
 }
 $('runLong').onclick = async () => {
   if (S.demo) return toast('데모 데이터에서는 안 돼');
-  const btn = $('runLong'), other = $('runAll'), stat = t => $('longStat').textContent = t;
-  btn.disabled = other.disabled = true;
+  const btn = $('runLong'), others = [$('runAll'), $('runMtf')], stat = t => $('longStat').textContent = t;
+  btn.disabled = true; others.forEach(b => b.disabled = true);
   let lock = null, w = null;
   try { lock = await navigator.wakeLock?.request('screen'); } catch {}
   const rows = [], all = { base: [], all: [] }, good = { base: 0, all: 0 };
@@ -1398,7 +1469,50 @@ $('runLong').onclick = async () => {
   } catch (e) { stat('중간에 실패: ' + e.message + ' → 다시 눌러줘'); }
   if (w) w.terminate();
   if (lock) lock.release().catch(() => {});
-  btn.disabled = other.disabled = false;
+  btn.disabled = false; others.forEach(b => b.disabled = false);
+};
+
+/* ---------- 4시간 방향 + 15분 타이밍 검증 ---------- */
+const MTF = [['limit', '4시간만', '지정가'], ['time4', '15분 타이밍', '손절은 4시간'], ['time15', '15분 단타', '손절도 15분']];
+$('runMtf').onclick = async () => {
+  if (S.demo) return toast('데모 데이터에서는 안 돼');
+  const btn = $('runMtf'), others = [$('runAll'), $('runLong')], stat = t => $('mtfStat').textContent = t;
+  btn.disabled = true; others.forEach(b => b.disabled = true);
+  let lock = null, w = null;
+  try { lock = await navigator.wakeLock?.request('screen'); } catch {}
+  $('mtf').textContent = '';
+  try {
+    w = btWorker();
+    const bars = LONG[1][1], need = (bars - 300) * 16 + 200, data = {}, d1 = {}, m15 = {};
+    for (const sym of SYMS) {
+      data[sym] = await history(sym, '4h', bars, n => stat(`${short(sym)} 4시간봉 받는 중… ${n}봉`));
+      d1[sym] = await history(sym, '1d', Math.ceil(bars / 6) + 120, n => stat(`${short(sym)} 일봉 받는 중… ${n}봉`));
+      m15[sym] = await history(sym, '15m', need, n => stat(`${short(sym)} 15분봉 받는 중… ${n}/${need}봉`));
+    }
+    const all = { base: {}, all: {} }, good = { base: {}, all: {} };
+    let done = 0;
+    for (const mode of ['base', 'all']) for (const [i, sym] of SYMS.entries()) {
+      const c = data[sym], label = `${short(sym)} ${mode === 'base' ? '기본' : '전체 지표'} 계산 중 (${++done}/4)`;
+      stat(label);
+      const res = await inWorker(w, { c, c15: m15[sym], o: data[SYMS[1 - i]], htf: d1[sym], mode }, p => stat(`${label} ${Math.round(p * 100)}%`));
+      const cut = c[300].ct + (c[c.length - 1].ct - c[300].ct) * 0.7;
+      for (const [k] of MTF) {
+        const tr = res[k];
+        (all[mode][k] ||= []).push(...tr);
+        good[mode][k] = (good[mode][k] || 0) + [tr.filter(t => t.t < cut), tr.filter(t => t.t >= cut)].filter(a => a.reduce((q, t) => q + t.r, 0) > 0).length;
+      }
+    }
+    const amt = v => sign(+v.toFixed(1)) + '만';
+    const cell = (m, k) => {
+      const tr = all[m][k], l = luck(tr), g = gross(tr);
+      return `<td class="r"><b class="${l.total > 0 ? 'up' : 'dn'}">${amt(l.total)}</b> <span class="sub">${l.n}건</span><div class="sub">수수료 전 ${amt(g.total)}</div><div class="sub">손절폭 ${stopPct(tr)}%</div><div class="sub">이익 구간 ${good[m][k]}/4</div><div class="sub">${l.text}</div></td>`;
+    };
+    $('mtf').innerHTML = `<table><tr><td class="sub">방식</td><td class="r sub">기본</td><td class="r sub">전체 지표</td></tr>${MTF.map(([k, a, b]) => `<tr><td>${a}<div class="sub">${b}</div></td>${cell('base', k)}${cell('all', k)}</tr>`).join('')}</table><div class="warn">금액 = 한 번 손절 1만원 기준. 수수료 왕복 0.08% 반영. 이익 구간 = BTC·ETH × 앞 70%·뒤 30% 4칸 중 플러스인 칸.</div>`;
+    stat('검증 끝 ✅');
+  } catch (e) { stat('중간에 실패: ' + e.message + ' → 다시 눌러줘'); }
+  if (w) w.terminate();
+  if (lock) lock.release().catch(() => {});
+  btn.disabled = false; others.forEach(b => b.disabled = false);
 };
 
 function summaryText() {
