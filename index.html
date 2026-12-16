@@ -84,6 +84,8 @@ a{color:var(--ac)}
   </section>
 
   <section class="tab" id="t-bt">
+    <div class="card"><h2>추세 따라가기 검증 (일봉 · 현물)</h2><div class="sub">2018년부터 BTC·ETH. 추세 위면 들고, 아래면 현금. 사고팔 때마다 0.1% 뺌. 통과 기준은 미리 정해둠.</div>
+      <button id="runTrend">추세 검증 실행</button><div class="sub" id="trendStat"></div><div id="trend"></div></div>
     <div class="card"><h2>백테스트 (현재 종목·시간봉, 최근 1500봉)</h2>
       <button id="runBT">실행</button>
       <div id="bt" style="margin-top:8px"></div>
@@ -713,6 +715,57 @@ const Engine = (() => {
     return { ...stats(trades), trades };
   }
 
+  // ---- 추세 따라가기 (일봉, 현물 매수만). 종가로 판단해 다음 날부터 보유/현금 ----
+  function trendPos(c) {
+    const cl = c.map(k => k.c);
+    const above = n => { let sum = 0; return cl.map((x, i) => { sum += x; if (i >= n) sum -= cl[i - n]; return i >= n - 1 && x > sum / n ? 1 : 0; }); };
+    const a20 = above(20), a50 = above(50), a100 = above(100);
+    let on = 0;
+    const brk = c.map((k, i) => { // 20일 최고가를 종가로 넘으면 매수, 10일 최저가를 종가로 깨면 매도
+      if (i < 20) return 0;
+      if (!on && k.c > Math.max(...c.slice(i - 20, i).map(x => x.h))) on = 1;
+      else if (on && k.c < Math.min(...c.slice(i - 10, i).map(x => x.l))) on = 0;
+      return on;
+    });
+    return { vote: a20.map((x, i) => x + a50[i] + a100[i] >= 2 ? 1 : 0), ma50: a50, ma100: a100, ma200: above(200), brk };
+  }
+  // pos[i] = i일 종가에 정한 상태 → i+1일 수익에 적용. 사고팔 때마다 편도 fee
+  function trendRun(ret, pos, fee) {
+    let eq = 1, peak = 1, mdd = 0, prev = 0, buys = 0, hold = 0;
+    for (let i = 0; i < ret.length; i++) {
+      const p = pos[i];
+      if (p !== prev) { eq *= 1 - fee; if (p) buys++; prev = p; }
+      if (p) { eq *= 1 + ret[i]; hold++; }
+      if (eq > peak) peak = eq; else if (1 - eq / peak > mdd) mdd = 1 - eq / peak;
+    }
+    return { mult: eq, mdd, buys, hold: hold / (ret.length || 1) };
+  }
+  function trendTest(c, opt = {}) {
+    const fee = opt.fee ?? 0.001, from = opt.from ?? 200, splitT = opt.split ?? Date.UTC(2022, 0, 1), shifts = opt.shifts ?? 2000;
+    const all = trendPos(c), ret = [], t = [];
+    for (let i = from; i < c.length - 1; i++) { ret.push(c[i + 1].c / c[i].c - 1); t.push(c[i + 1].t); }
+    const cut = t.findIndex(x => x >= splitT);
+    let seed = 1; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+    const rows = {};
+    const one = (pos, isHold) => {
+      const f = isHold ? 0 : fee, part = (a, b) => trendRun(ret.slice(a, b), pos.slice(a, b), f);
+      return { all: part(0, ret.length), front: part(0, cut), back: part(cut, ret.length) };
+    };
+    rows.hold = one(ret.map(() => 1), true);
+    for (const [name, p] of Object.entries(all)) {
+      const pos = p.slice(from, c.length - 1), r = one(pos);
+      // 운 검사: 같은 매매 패턴을 아무 때로나 밀어서 돌렸을 때 이 규칙보다 잘 번 비율
+      let better = 0;
+      for (let k = 0; k < shifts; k++) {
+        const s = 30 + Math.floor(rnd() * (pos.length - 60));
+        if (trendRun(ret, pos.slice(s).concat(pos.slice(0, s)), fee).mult >= r.all.mult) better++;
+      }
+      r.luck = better / shifts; r.now = p[p.length - 1];
+      rows[name] = r;
+    }
+    return { rows, days: ret.length, cut, from: c[from].t, to: c[c.length - 1].t };
+  }
+
   // 4시간 방향·구간 + 15분 타이밍 검증. 신호는 4시간봉이 마감될 때만 만들고, 체결은 15분봉으로 따라감
   //  limit : 4시간 오더블록 중간에 지정가 (기존 방식)
   //  time4 : 가격이 4시간 구간에 닿은 뒤 15분 MSS가 방향대로 나오면 종가 진입, 손절·목표는 4시간 그대로
@@ -850,7 +903,7 @@ const Engine = (() => {
     return { p: prob(norm(feat(c.length - 1))), acc, base, n, H, valid: acc - base >= Math.max(0.03, se), need: Math.max(0.03, se) };
   }
 
-  return { analyze, backtest, mtf, ml, pivots, structure, fvgs, orderBlocks, smt, liqMap, avgRange, stats };
+  return { analyze, backtest, mtf, trendPos, trendTest, ml, pivots, structure, fvgs, orderBlocks, smt, liqMap, avgRange, stats };
 })();
 
 </script>
@@ -1422,8 +1475,8 @@ $('runAll').onclick = async () => {
 /* ---------- 긴 기간 검증 (계산은 별도 작업자에서 돌려 화면이 안 멈춤) ---------- */
 const LONG = [['1d', 1500], ['4h', 6870], ['1h', 26580], ['15m', 35340]];
 const SPAN = { '15m': 9e5, '1h': 36e5, '4h': 144e5, '1d': 864e5, '1w': 6048e5 };
-async function history(sym, tf, bars, note) {
-  const fut = S.source === '선물', lim = fut ? 1500 : 1000;
+async function history(sym, tf, bars, note, spot) {
+  const fut = !spot && S.source === '선물', lim = fut ? 1500 : 1000;
   const host = fut ? 'https://fapi.binance.com/fapi/v1' : 'https://data-api.binance.vision/api/v3';
   let out = [], start = Math.floor(Date.now() - bars * SPAN[tf]), fail = 0;
   for (;;) {
@@ -1526,6 +1579,42 @@ function tpTables(all) {
     <h2 style="margin-top:14px">거리별 도달률 (손절의 몇 배)</h2><table>${head('거리')}${hit}</table>
     <h2 style="margin-top:14px">익절 방식별 손익</h2><table>${head('방식')}${money}</table>`;
 }
+const TREND = [['hold', '그냥 들고 있기', '비교용'], ['vote', '★ 이평선 3개', '20·50·100일 중 2개 위면 보유'], ['ma50', '50일선', ''], ['ma100', '100일선', ''], ['ma200', '200일선', ''], ['brk', '돌파', '20일 고점 돌파 매수 · 10일 저점 이탈 매도']];
+$('runTrend').onclick = async () => {
+  if (S.demo) return toast('데모 데이터에서는 안 돼');
+  const btn = $('runTrend'), stat = t => $('trendStat').textContent = t;
+  btn.disabled = true; $('trend').textContent = '';
+  try {
+    const res = {};
+    for (const sym of SYMS) {
+      const c = await history(sym, '1d', 3600, n => stat(`${short(sym)} 일봉 받는 중… ${n}봉`), true);
+      stat(`${short(sym)} 계산 중…`); await new Promise(r => setTimeout(r, 30));
+      res[sym] = Engine.trendTest(c);
+    }
+    const money = m => `${Math.round(m * 100).toLocaleString()}만`;
+    const ym = t => new Date(t).toISOString().slice(0, 7);
+    const cell = (r, k) => `<td class="r"><b>${money(r.all.mult)}</b><div class="sub">낙폭 -${Math.round(r.all.mdd * 100)}%</div><div class="sub">앞 ${money(r.front.mult)}</div><div class="sub">뒤 ${money(r.back.mult)}</div>${k === 'hold' ? '' : `<div class="sub">매수 ${r.all.buys}번</div><div class="sub">운 상위 ${Math.max(1, Math.round(r.luck * 100))}%</div>`}</td>`;
+    // 합격 판정 (★ 규칙만): 4칸 = BTC·ETH × 앞(~2021)·뒤(2022~)
+    const chk = [true, true, true, true];
+    for (const sym of SYMS) {
+      const R = res[sym], v = R.rows.vote, h = R.rows.hold, n = { front: R.cut, back: R.days - R.cut };
+      for (const part of ['front', 'back']) {
+        const score = x => (Math.pow(x.mult, 365 / n[part]) - 1) / (x.mdd || 1e-9);
+        if (!(v[part].mult > 1)) chk[0] = false;
+        if (!(v[part].mdd < h[part].mdd)) chk[1] = false;
+        if (!(score(v[part]) > score(h[part]))) chk[2] = false;
+      }
+      if (!(v.luck <= 0.05)) chk[3] = false;
+    }
+    const names = ['4칸 모두 원금보다 늘어남', '4칸 모두 그냥 들기보다 덜 빠짐', '4칸 모두 낙폭 대비 수익이 더 좋음', 'BTC·ETH 둘 다 운 상위 5% 안'];
+    const pass = chk.every(x => x), R0 = res.BTCUSDT;
+    $('trend').innerHTML = `<div class="sub">100만원 넣었다면 · ${ym(R0.from)} ~ ${ym(R0.to)} · 앞 = ~2021, 뒤 = 2022~</div>
+      <table><tr><td class="sub">규칙</td><td class="r sub">BTC</td><td class="r sub">ETH</td></tr>${TREND.map(([k, a, b]) => `<tr><td>${a}<div class="sub">${b}</div></td>${cell(res.BTCUSDT.rows[k], k)}${cell(res.ETHUSDT.rows[k], k)}</tr>`).join('')}</table>
+      <div class="warn"><b>★ 판정: ${pass ? '통과 ✅' : '불합격 ❌'}</b><br>${names.map((t, i) => `${chk[i] ? '✔' : '✘'} ${t}`).join('<br>')}<br>지금 ★ 상태: BTC ${res.BTCUSDT.rows.vote.now ? '보유' : '현금'} · ETH ${res.ETHUSDT.rows.vote.now ? '보유' : '현금'}</div>`;
+    stat('검증 끝 ✅');
+  } catch (e) { stat('중간에 실패: ' + e.message + ' → 다시 눌러줘'); }
+  btn.disabled = false;
+};
 $('runMtf').onclick = async () => {
   if (S.demo) return toast('데모 데이터에서는 안 돼');
   const btn = $('runMtf'), others = [$('runAll'), $('runLong')], stat = t => $('mtfStat').textContent = t;
