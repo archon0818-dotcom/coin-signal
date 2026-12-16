@@ -20,6 +20,7 @@ button.on{border-color:var(--ac);background:#232c4a}
 input[type=text],input[type=number],input[type=date],input[type=password]{width:100%;background:#0e1117;border:1px solid var(--line);border-radius:8px;padding:8px;font-size:16px}
 .row{display:flex;gap:6px;margin-bottom:8px}.row>*{flex:1;min-width:0}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:10px}
+.card:empty{display:none}
 h2{font-size:13px;color:var(--sub);font-weight:600;margin-bottom:6px}
 .big{font-size:24px;font-weight:700}
 .up{color:var(--up)}.dn{color:var(--dn)}.sub{color:var(--sub);font-size:12px}.warn{color:var(--warn)}
@@ -1643,7 +1644,7 @@ function renderSignal() {
       <table><tr><td>지금</td><td class="r"><b>${fmt(price)}</b></td></tr>
       <tr><td>${g.on ? '손절(팔기) 기준' : '사는 기준'}<div class="sub">9시 가격이 ${g.on ? '아래' : '위'}면</div></td><td class="r"><b>${fmt(g.flip)}</b><div class="sub">${dist}</div></td></tr>
       <tr><td>${g.on ? '산 신호' : '팔기 신호'}</td><td class="r">${day(g.since)}<div class="sub">${fmt(g.sinceP)}${g.on ? ' → ' + pct(price, g.sinceP) : ''}</div></td></tr>
-      <tr><td>${g.on ? '샀어야 할 금액' : '사게 되면'}</td><td class="r">총액의 ${Math.round(p.share * 100)}%</td></tr></table>
+      <tr><td>${g.on ? '샀어야 할 금액' : '살 금액 (오늘 기준)'}</td><td class="r">총액의 ${Math.round(p.share * 100)}%</td></tr></table>
       ${crossed ? `<div class="warn">다음 9시 가격도 ${fmt(g.flip)} ${g.on ? '아래면 팔기' : '위면 사기'} 신호가 뜸. 지금은 아직 아무것도 하지 마</div>` : ''}
       ${g.on ? '<div class="sub" style="margin-top:6px">지금 안 갖고 있으면 따라 사지 말고 새 🟢 사기 알림부터 시작</div>' : ''}</div>`;
   }).join('');

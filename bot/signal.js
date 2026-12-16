@@ -28,22 +28,24 @@ function read(sym, all, now = Date.now()) {
   const last = c[c.length - 1];
   if (c.length < 500 || now - last.ct > DAY + 36e5) throw new Error(sym + ' 시세가 오래됐거나 모자람');
   const g = Engine.trendSignal(c);
-  return { name: sym.replace('USDT', ''), g, price: all[all.length - 1].c, flipped: g.since === last.t };
+  // 살 양: 코인당 총액의 절반, 많이 출렁일 땐 더 적게 (앱과 같은 계산)
+  return { sym, name: sym.replace('USDT', ''), c, g, price: all[all.length - 1].c, flipped: g.since === last.t, share: Engine.volWeight(c) / SYMS.length };
 }
 
 // 바뀐 날 알림
-function flipText({ name, g, price }) {
+function flipText({ name, g, price, share }) {
   if (g.on) return [
     `🟢 ${name} 사기 신호`,
     `진입가: 지금 ${fmt(price)} 근처`,
-    `손절가: ${fmt(g.flip)} (내일 오전 9시 가격이 이 아래면 팔기 · 지금보다 ${sign(g.flip / price - 1)})`,
+    `살 금액: 총액의 ${Math.round(share * 100)}% (100만원이면 ${Math.round(share * 100)}만원)`,
+    `손절가: ${fmt(g.flip)} (내일 오전 9시 가격이 이 아래면 팔기 · 지금보다 ${sign(g.flip / price - 1)}) · 매일 조금씩 바뀜, 팔 때 되면 알림 감`,
     `익절가: 없음. 팔기 알림 올 때 팔기 (검증: 미리 익절하면 훨씬 덜 벎)`,
     `참고: 과거엔 10번 중 8번이 작은 손실, 가끔 크게 이익`
   ].join('\n');
   const t = g.trades[g.trades.length - 1];
   return [
     `⚪ ${name} 팔기 신호`,
-    `지금 ${fmt(price)} 근처에서 팔기`,
+    `가진 ${name} 전부, 지금 ${fmt(price)} 근처에서 팔기`,
     t ? `지난 매수 ${kst(t.inT + DAY)} ${fmt(t.inP)} → 수익 ${sign(t.ret)} (수수료 포함, 9시 가격 기준)` : '',
     `다음 사기 기준: 내일 오전 9시 가격이 ${fmt(g.flip)} 위`
   ].filter(Boolean).join('\n');
@@ -53,11 +55,19 @@ const statusLine = ({ name, g, price }) => g.on
   ? `${name} 🟢 보유 · 지금 ${fmt(price)} · 손절(팔기) 기준 ${fmt(g.flip)} 아래`
   : `${name} ⚪ 현금 · 지금 ${fmt(price)} · 사기 기준 ${fmt(g.flip)} 위`;
 
+// 가상 장부: 12/17부터 알림대로만 했다면 100만원이 지금 얼마인지 (진짜 돈 아님, 앱과 같은 계산)
+function ledgerLine(list) {
+  if (list.length !== SYMS.length) return '';
+  const L = Engine.LEDGER, r = Engine.port(Object.fromEntries(list.map(x => [x.sym, x.c])), { from: L.start, volT: L.volT, initial: false });
+  const value = list.reduce((a, x) => a + (r.hold[x.sym] ? r.hold[x.sym].qty * x.price : 0), r.cash);
+  return `📒 가상 장부 ${(value * 100).toFixed(1)}만원 (시작 100만원, 끝난 매매 ${r.trades.length}번)`;
+}
+
 function messages(list, event, now = Date.now()) {
   const out = list.filter(x => x.flipped).map(flipText);
   const monday = new Date(now + 9 * 36e5).getUTCDay() === 1;
   if (!out.length && (event !== 'schedule' || monday))
-    out.push([event === 'schedule' ? '✅ 봇 정상 작동 중 (월요일 확인)' : '🔧 테스트 알림', ...list.map(statusLine), '신호가 바뀌면 그날 알려줄게'].join('\n'));
+    out.push([event === 'schedule' ? '✅ 봇 정상 작동 중 (월요일 확인)' : '🔧 테스트 알림', ...list.map(statusLine), ledgerLine(list), '신호가 바뀌면 그날 알려줄게'].filter(Boolean).join('\n'));
   return out;
 }
 
@@ -80,6 +90,8 @@ async function main() {
   const list = [];
   for (const sym of SYMS) list.push(read(sym, await daily(sym)));
   for (const x of list) console.log(`::notice title=${x.name}::${statusLine(x)} · 오늘 바뀜 ${x.flipped ? '예' : '아니오'} · ${kst(x.g.since + DAY)}부터`);
+  const note = ledgerLine(list);
+  if (note) console.log('::notice title=ledger::' + note);
   const msgs = messages(list, env.EVENT);
   if (!env.TG_TOKEN || !env.TG_CHAT) return console.log('::warning title=telegram::텔레그램 설정(TG_TOKEN, TG_CHAT)이 없어서 안 보냄');
   for (const m of msgs) await send(m);
