@@ -51,9 +51,12 @@ a{color:var(--ac)}
     <div class="card"><h2>근거 점수판</h2><table id="score"></table><div class="sub">점수는 근거의 개수일 뿐 확률이 아닙니다. +2 이상 롱 우선, −2 이하 숏 우선.</div></div>
     <div class="card"><h2>청산 · 펀딩</h2><table id="liqbox"></table></div>
     <div class="card"><h2>미국 현물 ETF 순유입 (백만 달러, 유출은 −)</h2>
+      <div class="sub" id="etfNote">자동 값 확인 중…</div>
+      <div class="sub">BTC 금액 · 기준일(미국 날짜)</div>
       <div class="row"><input type="number" inputmode="text" id="etfBTC" placeholder="BTC 예: -120.5"><input type="date" id="etfBTCd"></div>
+      <div class="sub">ETH 금액 · 기준일(미국 날짜)</div>
       <div class="row"><input type="number" inputmode="text" id="etfETH" placeholder="ETH 예: 35"><input type="date" id="etfETHd"></div>
-      <div class="row"><button id="etfSave">저장·반영</button><button id="etfAuto">자동 불러오기</button></div>
+      <div class="row"><button id="etfSave">저장·반영</button><button id="etfAuto">API 키로 불러오기</button></div>
       <div class="sub">확인: <a href="https://farside.co.uk/btc/" target="_blank" rel="noopener">Farside BTC</a> · <a href="https://farside.co.uk/eth/" target="_blank" rel="noopener">Farside ETH</a> · 5일 넘은 값은 점수에서 빠짐.</div>
     </div>
     <div class="card"><h2>알림 기록</h2><div id="log" class="sub">아직 없음</div></div>
@@ -72,6 +75,11 @@ a{color:var(--ac)}
       <div id="bt" style="margin-top:8px"></div>
       <canvas id="eq" height="0"></canvas>
       <div class="sub">같은 규칙을 과거에 적용. 펀딩·ETF·청산·AI는 과거 값이 없어 제외. 수수료 왕복 0.08% 반영, 슬리피지·펀딩비 지출 미반영. R = 손절 1번 크기.</div>
+    </div>
+    <div class="card"><h2>전체 검증 (BTC·ETH × 4개 시간봉)</h2>
+      <button id="runAll">전체 실행</button>
+      <div id="all" style="margin-top:8px"></div>
+      <div class="sub">금액 = 한 번 손절을 1만원으로 쳤을 때 손익. 과거를 앞 70%·뒤 30%로 나눠 봄. 운만으로도 8개 중 1~2개는 둘 다 이익이 나올 수 있음.</div>
     </div>
     <div class="card"><h2>AI 모델 검증 (3봉 뒤 상승/하락)</h2><div id="ml" class="sub">데이터 대기</div></div>
   </section>
@@ -591,6 +599,7 @@ async function refresh() {
   busy = true;
   const tf = S.tf, T = TF[tf], gen = S.gen;
   try {
+    await loadEtfFile();
     const raw = {}, htf = {};
     for (const [i, sym] of SYMS.entries()) {
       if (S.demo) {
@@ -676,6 +685,22 @@ function etfFor(sym) {
 }
 function fillEtf() {
   for (const k of ['BTC', 'ETH']) { const e = S.etf[k] || {}; $('etf' + k).value = e.flow ?? ''; $('etf' + k + 'd').value = e.date || ''; }
+}
+const md = d => d.slice(5).replace('-', '/');
+async function loadEtfFile() { // 저장소의 etf.json: 직접 입력보다 날짜가 새것이면 덮어씀
+  try {
+    const j = await getJSON('etf.json?t=' + Math.floor(Date.now() / 6e5), { cache: 'no-store' });
+    let changed = false;
+    for (const k of ['BTC', 'ETH']) {
+      const f = j[k], cur = S.etf[k];
+      if (!f) continue;
+      if (!cur || cur.flow === '' || cur.flow == null || f.date > cur.date || (cur.auto && f.date === cur.date && +cur.flow !== f.flow)) {
+        S.etf[k] = { flow: f.flow, date: f.date, auto: true }; changed = true;
+      }
+    }
+    if (changed) { store.set('etf', S.etf); fillEtf(); }
+    $('etfNote').textContent = `자동 값: BTC ${md(j.BTC.date)}, ETH ${md(j.ETH.date)} (미국 날짜) · 출처 ${j.source}`;
+  } catch { $('etfNote').textContent = '자동 값을 못 읽음 → 직접 입력'; }
 }
 function reanalyze() { S.gen++; refresh(); }
 $('etfSave').onclick = () => {
@@ -912,6 +937,35 @@ $('runBT').onclick = () => {
       <div class="${r.total > 0 && r.n >= 30 ? 'sub' : 'warn'}">${r.n < 30 ? '거래 30건 미만이라 우연일 수 있음.' : r.total > 0 ? '이 구간에서는 플러스. 다른 구간에서도 같다는 뜻은 아님.' : '이 구간에서는 손실. 이 신호대로 매매하지 않는 게 좋음.'}</div>`;
     drawEq(r.curve);
   }, 30);
+};
+
+$('runAll').onclick = async () => {
+  if (S.demo) return toast('데모 데이터에서는 안 돼');
+  const btn = $('runAll'), rows = [];
+  let good = 0;
+  btn.disabled = true;
+  const won = s => +s.total.toFixed(1);
+  const cell = s => `<td class="r ${won(s) > 0 ? 'up' : won(s) < 0 ? 'dn' : ''}">${s.n ? sign(won(s)) + '만' : '-'}<br><span class="sub">${s.n}건</span></td>`;
+  const show = note => $('all').innerHTML = `<table><tr><td class="sub">조합</td><td class="r sub">앞 70%</td><td class="r sub">뒤 30%</td></tr>${rows.join('')}</table><div class="warn">${note}</div>`;
+  try {
+    for (const tf of Object.keys(TF)) {
+      show(`${TF[tf].n} 계산 중…`);
+      const raw = {};
+      for (const sym of SYMS) raw[sym] = closed(await klines(sym, tf, 1500));
+      for (const [i, sym] of SYMS.entries()) {
+        const c = raw[sym], htf = closed(await klines(sym, TF[tf].htf, 1500));
+        await new Promise(r => setTimeout(r, 30));
+        const r = Engine.backtest(c, raw[SYMS[1 - i]], htf);
+        const cut = 300 + Math.floor((c.length - 300) * 0.7);
+        const a = Engine.stats(r.trades.filter(t => t.i < cut)), b = Engine.stats(r.trades.filter(t => t.i >= cut));
+        const both = won(a) > 0 && won(b) > 0;
+        if (both) good++;
+        rows.push(`<tr><td>${both ? '🟢' : '🔴'} ${short(sym)} ${TF[tf].n}${r.n < 30 ? '<br><span class="sub">거래 적음</span>' : ''}</td>${cell(a)}${cell(b)}</tr>`);
+      }
+    }
+    show(`앞·뒤 둘 다 이익: ${good}개 / 8개`);
+  } catch (e) { show('중간에 실패: ' + e.message + ' → 다시 눌러줘'); }
+  btn.disabled = false;
 };
 
 function summaryText() {
