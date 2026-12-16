@@ -69,7 +69,7 @@ a{color:var(--ac)}
     <div class="row" id="ranges"></div>
     <div id="layers" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px"></div>
     <div class="card" style="padding:4px"><canvas id="cv"></canvas></div>
-    <div class="sub">초록/빨강 상자 = 상승/하락 오더블록 · 노랑 상자 = FVG(거래가 비어 있는 구간) · 노랑 점선 = BSL/SSL<br>오른쪽 보라 막대 = 청산 추정(내 계산) · 왼쪽 파란 막대 = 매물대<br>이평선: 노랑 20 · 보라 60 · 청록 120<br>사선: 파랑·주황 = 추세선, 파랑 점선 = 채널, 분홍 = 빗각<br>진입·손절·목표1은 오른쪽 글자로 표시</div>
+    <div class="sub">초록/빨강 상자 = 상승/하락 오더블록 · 노랑 상자 = FVG(거래가 비어 있는 구간) · 노랑 점선 = BSL/SSL<br>오른쪽 보라 막대 = 청산 추정(내 계산) · 왼쪽 파란 막대 = 매물대<br>이평선: 노랑 20 · 보라 60 · 청록 120<br>사선: 파랑·주황 = 추세선, 파랑 점선 = 채널, 분홍 = 빗각<br>진입·손절·1차·2차는 오른쪽 글자로 표시</div>
   </section>
 
   <section class="tab" id="t-map">
@@ -111,7 +111,7 @@ a{color:var(--ac)}
       <label class="chk"><input type="checkbox" id="sSound">소리</label>
       <label class="chk"><input type="checkbox" id="sWake">화면 안 꺼지게</label>
       <div class="row"><button id="perm">브라우저 알림 허용</button><button id="test">테스트 알림</button></div>
-      <div class="sub">알림은 이 화면이 켜져 있는 동안만 작동. 접근 → 도달 → 하위봉 확인 → 목표1 / 무효 순서.</div>
+      <div class="sub">알림은 이 화면이 켜져 있는 동안만 작동. 접근 → 도달 → 하위봉 확인 → 1차 → 2차 / 무효 순서.</div>
     </div>
     <div class="card"><h2>텔레그램 (선택)</h2>
       <div class="row"><input type="password" id="tgT" placeholder="봇 토큰 (@BotFather)"></div>
@@ -730,10 +730,11 @@ const Engine = (() => {
       const a = analyze(c4.slice(i - WIN + 1, i + 1), ow, htf ? htf.slice(Math.max(0, hk - 100), hk) : null, { mode: opt.mode });
       if (!a.bias) continue;
       const p = a.bias === 1 ? a.plans.long : a.plans.short;
-      if (p && (k.c - p.entry) * p.dir > 0) sig[i] = { dir: p.dir, lo: p.lo, hi: p.hi, entry: p.entry, sl: p.sl, tp: p.targets[0].p };
+      if (p && (k.c - p.entry) * p.dir > 0) sig[i] = { dir: p.dir, lo: p.lo, hi: p.hi, entry: p.entry, sl: p.sl, tp: p.targets[0].p, tp2: (p.targets[1] || p.targets[0]).p };
     }
     // 15분 MSS (스윙은 오른쪽 3봉이 지난 뒤에만 쓰므로 미래 참조 없음)
     const mss = new Map(structure(c15, pivots(c15), avgRange(c15)).events.filter(e => e.type === 'MSS').map(e => [e.i, e.dir]));
+    const fills = [];
     const run = kind => {
       const trades = [];
       let w = null, pos = null, i = 0;
@@ -758,6 +759,7 @@ const Engine = (() => {
         const d = w.dir, hitTp = d === 1 ? k.h >= w.tp : k.l <= w.tp;
         if (kind === 'limit') {
           if (d === 1 ? k.l <= w.entry : k.h >= w.entry) {
+            fills.push({ j, d, entry: w.entry, sl: w.sl, tp1: w.tp, tp2: w.tp2, at: k.t });
             pos = { dir: d, entry: w.entry, sl: w.sl, tp: w.tp, at: k.t, max: 100 * H4 }; w = null;
             if (d === 1 ? k.l <= pos.sl : k.h >= pos.sl) close(pos.sl);
           } else if (hitTp) w = null;
@@ -777,7 +779,31 @@ const Engine = (() => {
       }
       return trades;
     };
-    return { limit: run('limit'), time4: run('time4'), time15: run('time15') };
+    const out = { limit: run('limit'), time4: run('time4'), time15: run('time15') };
+    // 익절 비교: 같은 지정가 체결을 끝까지 따라가 1차·2차 도달과 익절 방식별 손익을 잼 (손절과 같은 봉이면 손절 먼저)
+    const walk = (j, from, d, stop, target) => {
+      for (let m = from; m < c15.length; m++) {
+        const k = c15[m];
+        if (d === 1 ? k.l <= stop : k.h >= stop) return { m, price: stop, win: false };
+        if (m > j && (d === 1 ? k.h >= target : k.l <= target)) return { m, price: target, win: true };
+        if (k.t - c15[j].t >= 100 * H4) return { m, price: k.c, win: false };
+      }
+      return null;
+    };
+    out.tp = [];
+    for (const f of fills) {
+      const risk = Math.abs(f.entry - f.sl), cost = f.entry * fee / risk, R = x => (x - f.entry) * f.d / risk;
+      const a = walk(f.j, f.j, f.d, f.sl, f.tp1), b = walk(f.j, f.j, f.d, f.sl, f.tp2);
+      if (!a || !b) continue;
+      let half = R(a.price);
+      if (a.win) { // 1차에서 절반, 나머지는 손절을 진입가로 옮김
+        const c = walk(f.j, a.m + 1, f.d, f.entry, f.tp2);
+        if (!c) continue;
+        half = 0.5 * R(a.price) + 0.5 * R(c.price);
+      }
+      out.tp.push({ t: f.at, h1: a.win, h2: b.win, rr1: R(f.tp1), rr2: R(f.tp2), r1: R(a.price) - cost, r2: R(b.price) - cost, rs: half - cost, cost });
+    }
+    return out;
   }
 
 
@@ -1108,18 +1134,22 @@ function checkAlerts() {
       if (S.watch[id]) continue;
       const edge = p.dir === 1 ? p.hi : p.lo, dist = (price - edge) * p.dir;
       if ((price - p.sl) * p.dir <= 0 || dist > 0.5 * a.avg) continue;
-      const w = { sym, tf: a.tf, dir: p.dir, edge, entry: p.entry, sl: p.sl, tp: p.targets[0].p, stage: dist <= 0 ? 2 : 1, at: Date.now(), touch: dist <= 0 ? Date.now() : 0 };
+      const w = { sym, tf: a.tf, dir: p.dir, edge, entry: p.entry, sl: p.sl, tp: p.targets[0].p, tp2: p.targets[1]?.p, stage: dist <= 0 ? 2 : 1, at: Date.now(), touch: dist <= 0 ? Date.now() : 0 };
       S.watch[id] = w;
-      fire(`${tag(w)} ${w.stage === 2 ? '진입 구간 도달' : '진입 구간 접근'} · 현재 ${fmt(price)} / 진입 ${fmt(p.entry)} · 손절 ${fmt(p.sl)} · 목표1 ${fmt(w.tp)} · 점수 ${sign(a.score)}`);
+      fire(`${tag(w)} ${w.stage === 2 ? '진입 구간 도달' : '진입 구간 접근'} · 현재 ${fmt(price)} / 진입 ${fmt(p.entry)} · 손절 ${fmt(p.sl)} · 1차 ${fmt(w.tp)}${w.tp2 ? ' · 2차 ' + fmt(w.tp2) : ''} · 점수 ${sign(a.score)}`);
     }
   }
   for (const [id, w] of Object.entries(S.watch)) {
     const price = S.live[w.sym];
     if (Date.now() - w.at > 3 * 864e5 && (w.done || Date.now() - w.at > 7 * 864e5)) { delete S.watch[id]; continue; }
     if (w.done || !price) continue;
-    if ((price - w.sl) * w.dir <= 0) { w.done = true; fire(`${tag(w)} 무효: 손절가 ${fmt(w.sl)} 도달`); }
+    if (w.stage === 3) { // 1차 익절 뒤: 2차 또는 진입가 복귀를 기다림
+      if ((price - w.tp2) * w.dir >= 0) { w.done = true; fire(`${tag(w)} 2차 익절가 ${fmt(w.tp2)} 도달`); }
+      else if ((price - w.entry) * w.dir <= 0) { w.done = true; fire(`${tag(w)} 1차 뒤 진입가 ${fmt(w.entry)} 복귀 → 남은 물량 본절 자리`); }
+    }
+    else if ((price - w.sl) * w.dir <= 0) { w.done = true; fire(`${tag(w)} 무효: 손절가 ${fmt(w.sl)} 도달`); }
     else if (w.stage === 1 && (price - w.edge) * w.dir <= 0) { w.stage = 2; w.touch = Date.now(); fire(`${tag(w)} 진입 구간 도달 · ${fmt(price)}`); }
-    else if (w.stage >= 2 && (price - w.tp) * w.dir >= 0) { w.done = true; fire(`${tag(w)} 목표1 ${fmt(w.tp)} 도달`); }
+    else if (w.stage >= 2 && (price - w.tp) * w.dir >= 0) { if (w.tp2) w.stage = 3; else w.done = true; fire(`${tag(w)} 1차 익절가 ${fmt(w.tp)} 도달${w.tp2 ? ' · 2차 ' + fmt(w.tp2) + ' 대기' : ''}`); }
   }
   store.set('watch', S.watch);
 }
@@ -1173,14 +1203,20 @@ function renderSummary() {
     <div class="sub">${domText() ? domText() + ' (24시간)' : S.demo ? '' : '도미넌스 불러오기 실패'}</div>
     <table style="margin-top:6px">${line('상승 확정선', a.lines.up, '종가로 넘으면')}${line('하락 확정선', a.lines.down, '종가로 깨면')}</table>`;
 }
+// 목표까지 거리(손절의 몇 배)별 과거 도달률. 4시간 지정가 신호 3년 실측
+const TPB = [[0, 1.5, '1.5배 미만'], [1.5, 2.5, '1.5~2.5배'], [2.5, 4, '2.5~4배'], [4, 1e9, '4배 이상']];
+const HIT = null;
+const bucket = r => TPB.findIndex(([lo, hi]) => r >= lo && r < hi);
 function planCard(p, dir) {
   const a = S.A[S.sym], price = S.live[S.sym], name = dir > 0 ? '롱' : '숏', cls = dir > 0 ? 'up' : 'dn';
   if (!p) return `<div class="card"><h2 class="${cls}">${name}</h2>쓸 수 있는 오더블록 없음 → 대기</div>`;
   const row = (n, v, extra) => `<tr><td>${n}</td><td class="r"><b>${fmt(v)}</b></td><td class="r sub">${pct(v, price)}${extra ? '<br>' + extra : ''}</td></tr>`;
   const inZone = price >= p.lo && price <= p.hi, dead = (price - p.sl) * dir <= 0;
+  const show = HIT && a.tf === '4h' && a.bias === dir, b = t => show ? HIT[S.opt.mode][Math.max(0, bucket(t.rr))] : null;
+  const hitNote = !HIT ? '' : a.tf !== '4h' ? '도달률은 4시간봉에서만 표시' : a.bias !== dir ? '점수 방향이 아니라 도달률 표시 안 함' : '도달 = 과거 3년 4시간 신호에서 손절보다 먼저 닿은 비율 (이번 신호의 확률 보장 아님)';
   return `<div class="card"><h2 class="${cls}">${name}${a.bias === dir ? ' · 점수 방향' : a.bias ? ' · 점수 반대 (주의)' : ''}${dead ? ' · 무효' : inZone ? ' · 지금 구간 안' : ''}</h2>
     <div class="sub">%는 현재가 대비 · 진입 구간 ${fmt(p.lo)} ~ ${fmt(p.hi)} · ${p.type} 만든 오더블록 · 리테스트 ${p.tested}회</div>
-    <table>${row('진입가', p.entry)}${row('손절가', p.sl)}${p.targets.map((t, i) => row('목표' + (i + 1), t.p, `${t.rr.toFixed(1)}R · ${t.tag}`)).join('')}</table>
+    <table>${row('진입가', p.entry)}${row('손절가', p.sl)}${p.targets.map((t, i) => row((i + 1) + '차 익절', t.p, `${t.rr.toFixed(1)}R · ${t.tag}${show ? `<br><b>과거 도달 약 ${b(t)}%</b>` : ''}`)).join('')}</table><div class="sub">${hitNote}</div>
     <button data-copy="${dir}" style="margin-top:8px;width:100%">${name} 가격 복사 (거래소 알림용)</button></div>`;
 }
 function renderLog() { $('log').innerHTML = S.log.length ? S.log.map(x => `<div>${x.replace(/</g, '&lt;')}</div>`).join('') : '아직 없음'; }
@@ -1267,7 +1303,7 @@ function draw() {
     g.beginPath(); g.moveTo(cx, y(k.h)); g.lineTo(cx, y(k.l)); g.stroke();
     g.fillRect(cx - step * .35, y(Math.max(k.o, k.c)), Math.max(1, step * .7), Math.max(1, Math.abs(y(k.o) - y(k.c))));
   });
-  if (p) { hline(p.entry, '#6f8dff', [], '진입'); hline(p.sl, '#f0616d', [6, 3], '손절'); hline(p.targets[0].p, '#2fc58a', [6, 3], '목표1'); }
+  if (p) { hline(p.entry, '#6f8dff', [], '진입'); hline(p.sl, '#f0616d', [6, 3], '손절'); hline(p.targets[0].p, '#2fc58a', [6, 3], '1차'); if (p.targets[1]) hline(p.targets[1].p, '#2fc58a', [2, 4], '2차'); }
   hline(price, '#ffffff', [1, 3], fmt(price));
   // 추가 지표 겹쳐 그리기 (판정 방식과 상관없이 계산)
   const X = Ind.all(base, a.piv, Engine.pivots(base, 5), a.avg, a.vp), I = X.S;
@@ -1474,6 +1510,22 @@ $('runLong').onclick = async () => {
 
 /* ---------- 4시간 방향 + 15분 타이밍 검증 ---------- */
 const MTF = [['limit', '4시간만', '지정가'], ['time4', '15분 타이밍', '손절은 4시간'], ['time15', '15분 단타', '손절도 15분']];
+function tpTables(all) {
+  const modes = ['base', 'all'], head = a => `<tr><td class="sub">${a}</td><td class="r sub">기본</td><td class="r sub">전체 지표</td></tr>`;
+  const pairs = m => all[m].tp.flatMap(v => [[v.rr1, v.h1], [v.rr2, v.h2]]);
+  const pc = q => q.length ? `${Math.round(100 * q.filter(x => x).length / q.length)}%` : '-';
+  const every = [...pairs('base'), ...pairs('all')];
+  const hit = TPB.map(([lo, hi, label], i) => {
+    const q = every.filter(x => bucket(x[0]) === i), rnd = q.length ? Math.round(100 / (1 + q.reduce((a, x) => a + x[0], 0) / q.length)) : '-';
+    return `<tr><td>${label}<div class="sub">랜덤이면 ${rnd}%</div></td>${modes.map(m => { const v = pairs(m).filter(x => bucket(x[0]) === i); return `<td class="r">${pc(v.map(x => x[1]))} <span class="sub">${v.length}건</span></td>`; }).join('')}</tr>`;
+  }).join('');
+  const mid = a => a.length ? a.sort((x, y) => x - y)[a.length >> 1].toFixed(1) : '-';
+  const each = [['1차', 'h1', 'rr1'], ['2차', 'h2', 'rr2']].map(([n, h, rr]) => `<tr><td>${n} 도달률</td>${modes.map(m => `<td class="r">${pc(all[m].tp.map(v => v[h]))}<div class="sub">거리 ${mid(all[m].tp.map(v => v[rr]))}배</div></td>`).join('')}</tr>`).join('');
+  const money = [['1차에 전부', 'r1'], ['2차에 전부', 'r2'], ['반반 (1차 뒤 본절)', 'rs']].map(([n, k]) => `<tr><td>${n}</td>${modes.map(m => { const t = all[m].tp.reduce((a, v) => a + v[k], 0); return `<td class="r"><b class="${t > 0 ? 'up' : 'dn'}">${sign(+t.toFixed(1))}만</b> <span class="sub">${all[m].tp.length}건</span></td>`; }).join('')}</tr>`).join('');
+  return `<h2 style="margin-top:14px">1차·2차 도달률</h2><table>${head('목표')}${each}</table>
+    <h2 style="margin-top:14px">거리별 도달률 (손절의 몇 배)</h2><table>${head('거리')}${hit}</table>
+    <h2 style="margin-top:14px">익절 방식별 손익</h2><table>${head('방식')}${money}</table>`;
+}
 $('runMtf').onclick = async () => {
   if (S.demo) return toast('데모 데이터에서는 안 돼');
   const btn = $('runMtf'), others = [$('runAll'), $('runLong')], stat = t => $('mtfStat').textContent = t;
@@ -1496,6 +1548,7 @@ $('runMtf').onclick = async () => {
       stat(label);
       const res = await inWorker(w, { c, c15: m15[sym], o: data[SYMS[1 - i]], htf: d1[sym], mode }, p => stat(`${label} ${Math.round(p * 100)}%`));
       const cut = c[300].ct + (c[c.length - 1].ct - c[300].ct) * 0.7;
+      (all[mode].tp ||= []).push(...res.tp);
       for (const [k] of MTF) {
         const tr = res[k];
         (all[mode][k] ||= []).push(...tr);
@@ -1507,7 +1560,7 @@ $('runMtf').onclick = async () => {
       const tr = all[m][k], l = luck(tr), g = gross(tr);
       return `<td class="r"><b class="${l.total > 0 ? 'up' : 'dn'}">${amt(l.total)}</b> <span class="sub">${l.n}건</span><div class="sub">수수료 전 ${amt(g.total)}</div><div class="sub">손절폭 ${stopPct(tr)}%</div><div class="sub">이익 구간 ${good[m][k]}/4</div><div class="sub">${l.text}</div></td>`;
     };
-    $('mtf').innerHTML = `<table><tr><td class="sub">방식</td><td class="r sub">기본</td><td class="r sub">전체 지표</td></tr>${MTF.map(([k, a, b]) => `<tr><td>${a}<div class="sub">${b}</div></td>${cell('base', k)}${cell('all', k)}</tr>`).join('')}</table><div class="warn">금액 = 한 번 손절 1만원 기준. 수수료 왕복 0.08% 반영. 이익 구간 = BTC·ETH × 앞 70%·뒤 30% 4칸 중 플러스인 칸.</div>`;
+    $('mtf').innerHTML = `<table><tr><td class="sub">방식</td><td class="r sub">기본</td><td class="r sub">전체 지표</td></tr>${MTF.map(([k, a, b]) => `<tr><td>${a}<div class="sub">${b}</div></td>${cell('base', k)}${cell('all', k)}</tr>`).join('')}</table><div class="warn">금액 = 한 번 손절 1만원 기준. 수수료 왕복 0.08% 반영. 이익 구간 = BTC·ETH × 앞 70%·뒤 30% 4칸 중 플러스인 칸.</div>` + tpTables(all);
     stat('검증 끝 ✅');
   } catch (e) { stat('중간에 실패: ' + e.message + ' → 다시 눌러줘'); }
   if (w) w.terminate();
@@ -1546,7 +1599,7 @@ document.addEventListener('click', e => {
   if (d.mode && d.mode !== S.opt.mode) { S.opt.mode = d.mode; store.set('opt', S.opt); modes(); $('bt').textContent = ''; $('eq').style.height = '0'; reanalyze(); }
   if (d.copy) {
     const a = S.A[S.sym], p = d.copy > 0 ? a.plans.long : a.plans.short;
-    copy(`${S.sym} ${d.copy > 0 ? '롱' : '숏'} | 진입 ${p.entry.toFixed(2)} | 손절 ${p.sl.toFixed(2)} | 목표 ${p.targets.map(t => t.p.toFixed(2)).join(' / ')}`);
+    copy(`${S.sym} ${d.copy > 0 ? '롱' : '숏'} | 진입 ${p.entry.toFixed(2)} | 손절 ${p.sl.toFixed(2)} | ${p.targets.map((t, i) => `${i + 1}차 ${t.p.toFixed(2)}`).join(' / ')}`);
   }
 });
 const LAYERS = { ob: '오더블록·FVG', sr: '지지·저항', tl: '추세선·채널·빗각', ma: '이평선', bb: '볼린저', ich: '일목', fib: '피보', vp: '매물대', vwap: 'VWAP', liq: '청산', rsi: 'RSI', macd: 'MACD', stoch: '스토캐스틱' };
