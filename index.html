@@ -48,7 +48,7 @@ a{color:var(--ac)}
   <section class="tab show" id="t-sig">
     <div class="card" id="summary"><span class="sub">데이터를 불러오는 중…</span></div>
     <div id="plans"></div>
-    <div class="card"><h2>근거 점수판</h2><table id="score"></table><div class="sub">점수는 근거의 개수일 뿐 확률이 아닙니다. +2 이상 롱 우선, −2 이하 숏 우선.</div></div>
+    <div class="card"><h2>근거 점수판</h2><table id="score"></table><div class="sub" id="rule"></div></div>
     <div class="card"><h2>청산 · 펀딩</h2><table id="liqbox"></table></div>
     <div class="card"><h2>미국 현물 ETF 순유입 (백만 달러, 유출은 −)</h2>
       <div class="sub" id="etfNote">자동 값 확인 중…</div>
@@ -65,8 +65,9 @@ a{color:var(--ac)}
 
   <section class="tab" id="t-chart">
     <div class="row" id="ranges"></div>
+    <div id="layers" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px"></div>
     <div class="card" style="padding:4px"><canvas id="cv"></canvas></div>
-    <div class="sub">초록/빨강 상자 = 상승/하락 오더블록 · 노랑 상자 = FVG(거래가 비어 있는 구간) · 노랑 점선 = BSL/SSL · 오른쪽 막대 = 청산 추정 · 파랑/빨강/초록 선 = 진입/손절/목표1</div>
+    <div class="sub">초록/빨강 상자 = 상승/하락 오더블록 · 노랑 상자 = FVG(거래가 비어 있는 구간) · 노랑 점선 = BSL/SSL<br>오른쪽 보라 막대 = 청산 추정(단무지) · 왼쪽 파란 막대 = 매물대<br>이평선: 노랑 20 · 보라 60 · 청록 120<br>사선: 파랑·주황 = 추세선, 파랑 점선 = 채널, 분홍 = 빗각<br>진입·손절·목표1은 오른쪽 글자로 표시</div>
   </section>
 
   <section class="tab" id="t-bt">
@@ -79,12 +80,13 @@ a{color:var(--ac)}
     <div class="card"><h2>전체 검증 (BTC·ETH × 4개 시간봉)</h2>
       <button id="runAll">전체 실행</button>
       <div id="all" style="margin-top:8px"></div>
-      <div class="sub">금액 = 한 번 손절을 1만원으로 쳤을 때 손익. 과거를 앞 70%·뒤 30%로 나눠 봄. 운만으로도 8개 중 1~2개는 둘 다 이익이 나올 수 있음.</div>
+      <div class="sub">금액 = 한 번 손절을 1만원으로 쳤을 때 손익. 과거를 앞 70%·뒤 30%로 나눠 봄. 도미넌스·펀딩·ETF·청산은 과거 값이 없어 빠짐. 운만으로도 8개 중 1~2개는 둘 다 이익이 나올 수 있음.</div>
     </div>
     <div class="card"><h2>AI 모델 검증 (3봉 뒤 상승/하락)</h2><div id="ml" class="sub">데이터 대기</div></div>
   </section>
 
   <section class="tab" id="t-set">
+    <div class="card"><h2>판정 방식</h2><div class="row"><button data-mode="all">전체 지표</button><button data-mode="base">기본 (가격 구조)</button></div></div>
     <div class="card"><h2>알림</h2>
       <label class="chk"><input type="checkbox" id="sOn">진입 구간 알림 켜기</label>
       <label class="chk"><input type="checkbox" id="sBias">점수 방향과 같은 쪽만 알림</label>
@@ -109,7 +111,199 @@ a{color:var(--ac)}
   <button data-t="sig" class="on">신호</button><button data-t="chart">차트</button><button data-t="bt">검증</button><button data-t="set">설정</button>
 </nav>
 <script>
+// 추가 지표. 모두 넘겨받은 캔들(마감된 봉)만 사용
+const Ind = (() => {
+  const sma = (a, n) => a.map((_, i) => { if (i < n - 1) return a[i]; let s = 0; for (let j = i - n + 1; j <= i; j++) s += a[j]; return s / n; });
+  const ema = (a, n) => { const k = 2 / (n + 1), o = []; for (let i = 0; i < a.length; i++) o.push(i ? a[i] * k + o[i - 1] * (1 - k) : a[0]); return o; };
+  const roll = (a, n, f) => a.map((_, i) => f(...a.slice(Math.max(0, i - n + 1), i + 1)));
+  const sg = x => x > 0 ? 1 : x < 0 ? -1 : 0;
+
+  function rsi(cl, n = 14) {
+    const o = [50]; let g = 0, l = 0;
+    for (let i = 1; i < cl.length; i++) {
+      const d = cl[i] - cl[i - 1], m = Math.min(i, n);
+      g += (Math.max(d, 0) - g) / m; l += (Math.max(-d, 0) - l) / m;
+      o.push(g + l ? 100 * g / (g + l) : 50);
+    }
+    return o;
+  }
+  function series(c) {
+    const cl = c.map(x => x.c), hs = c.map(x => x.h), ls = c.map(x => x.l);
+    const e12 = ema(cl, 12), e26 = ema(cl, 26), macd = cl.map((_, i) => e12[i] - e26[i]), sig = ema(macd, 9);
+    const hh = roll(hs, 14, Math.max), ll = roll(ls, 14, Math.min);
+    const raw = cl.map((v, i) => hh[i] > ll[i] ? 100 * (v - ll[i]) / (hh[i] - ll[i]) : 50);
+    const k = sma(raw, 3), d = sma(k, 3);
+    const mid = sma(cl, 20);
+    const sd = cl.map((_, i) => { const s = cl.slice(Math.max(0, i - 19), i + 1); return Math.sqrt(s.reduce((a, v) => a + (v - mid[i]) ** 2, 0) / s.length); });
+    const bbU = mid.map((m, i) => m + 2 * sd[i]), bbL = mid.map((m, i) => m - 2 * sd[i]);
+    // VWAP: 4시간 미만은 UTC 하루 기준, 그 이상은 최근 50봉
+    const intraday = c.length > 1 && c[1].t - c[0].t < 144e5;
+    let pv = 0, vv = 0, day = -1;
+    const vwap = c.map((x, i) => {
+      const tp = (x.h + x.l + x.c) / 3;
+      if (intraday) { const dd = Math.floor(x.t / 864e5); if (dd !== day) { day = dd; pv = 0; vv = 0; } pv += tp * x.v; vv += x.v; }
+      else { pv += tp * x.v; vv += x.v; if (i >= 50) { const y = c[i - 50]; pv -= (y.h + y.l + y.c) / 3 * y.v; vv -= y.v; } }
+      return vv ? pv / vv : tp;
+    });
+    const mid2 = n => { const a = roll(hs, n, Math.max), b = roll(ls, n, Math.min); return a.map((v, i) => (v + b[i]) / 2); };
+    const tenkan = mid2(9), kijun = mid2(26), b52 = mid2(52);
+    const spanA = cl.map((_, i) => i >= 26 ? (tenkan[i - 26] + kijun[i - 26]) / 2 : null);
+    const spanB = cl.map((_, i) => i >= 26 ? b52[i - 26] : null);
+    return { ema20: ema(cl, 20), ema60: ema(cl, 60), ema120: ema(cl, 120), rsi: rsi(cl), macd, sig, hist: macd.map((v, i) => v - sig[i]), k, d, mid, bbU, bbL, vwap, tenkan, kijun, spanA, spanB };
+  }
+
+  // 매물대: 최근 300봉 거래량을 가격 40칸에 나눠 담음
+  function profile(c) {
+    const s = c.slice(-300), lo = Math.min(...s.map(x => x.l)), hi = Math.max(...s.map(x => x.h)), N = 40, st = (hi - lo) / N || 1;
+    const bins = Array(N).fill(0);
+    for (const x of s) {
+      const a = Math.max(0, Math.floor((x.l - lo) / st)), b = Math.min(N - 1, Math.floor((x.h - lo) / st));
+      for (let k = a; k <= b; k++) bins[k] += x.v / (b - a + 1);
+    }
+    const top = bins.indexOf(Math.max(...bins));
+    return { lo, step: st, bins, poc: lo + (top + .5) * st };
+  }
+
+  // 지지·저항: 좌우 5봉 스윙 중 평균봉 0.6배 안끼리 묶어 2번 이상. 이후 종가가 3번 이상 지나가면 제외
+  function zones(c, piv, avg) {
+    const pts = [...piv.highs, ...piv.lows].sort((a, b) => a.p - b.p), groups = [];
+    for (const x of pts) {
+      const g = groups[groups.length - 1];
+      if (g && x.p - g.lo <= 0.6 * avg) { g.hi = x.p; g.n++; g.last = Math.max(g.last, x.i); }
+      else groups.push({ lo: x.p, hi: x.p, n: 1, last: x.i });
+    }
+    const price = c[c.length - 1].c;
+    const ok = groups.filter(g => {
+      if (g.n < 2) return false;
+      let side = 0, cross = 0;
+      for (let i = g.last + 1; i < c.length; i++) {
+        const s = c[i].c > g.hi ? 1 : c[i].c < g.lo ? -1 : 0;
+        if (s && side && s !== side) cross++;
+        if (s) side = s;
+      }
+      return cross < 3;
+    });
+    const sup = ok.filter(g => (g.lo + g.hi) / 2 <= price).sort((a, b) => b.hi - a.hi).slice(0, 2);
+    const res = ok.filter(g => (g.lo + g.hi) / 2 > price).sort((a, b) => a.lo - b.lo).slice(0, 2);
+    return { sup, res };
+  }
+
+  // 추세선: 10봉 이상 떨어진 스윙 2개, 0.35 평균봉 안에 3번 이상 닿고, 종가 이탈 3봉 이하
+  function trendlines(c, piv, avg) {
+    const n = c.length, tol = 0.35 * avg, found = [];
+    for (const [list, side] of [[piv.lows, 1], [piv.highs, -1]]) {
+      for (let a = 0; a < list.length; a++) for (let b = a + 1; b < list.length; b++) {
+        const p = list[a], q = list[b];
+        if (q.i - p.i < 10) continue;
+        const m = (q.p - p.p) / (q.i - p.i), at = i => p.p + m * (i - p.i);
+        let touch = 0;
+        for (let k = a; k < list.length; k++) if (Math.abs(list[k].p - at(list[k].i)) <= tol) touch++;
+        if (touch < 3) continue;
+        let out = 0;
+        for (let i = p.i; i < n && out <= 3; i++) if ((at(i) - c[i].c) * side > tol) out++;
+        if (out <= 3) found.push({ side, i: p.i, p: p.p, m, touch, now: at(n - 1), span: n - 1 - p.i });
+      }
+    }
+    const best = f => f.sort((x, y) => y.touch - x.touch || y.span - x.span)[0];
+    const long = best(found.filter(f => f.span >= 100));
+    const short = best(found.filter(f => f.span >= 15 && f.span < 100 && (!long || sg(f.m) !== sg(long.m))));
+    return { long, short };
+  }
+
+  // 채널: 주 추세선과 평행하게 반대편 가장 먼 봉을 지나는 선
+  function channel(c, line) {
+    if (!line) return null;
+    let off = 0;
+    for (let i = line.i; i < c.length; i++) {
+      const v = line.p + line.m * (i - line.i), d = line.side === 1 ? c[i].h - v : c[i].l - v;
+      if (Math.abs(d) > Math.abs(off) && d * line.side > 0) off = d;
+    }
+    return { ...line, p: line.p + off, now: line.now + off };
+  }
+
+  // 빗각: 가장 높은(낮은) 점에서 이후 스윙을 감싸는 사선
+  function diagonal(c, piv) {
+    let hi = 0, lo = 0;
+    c.forEach((x, i) => { if (x.h > c[hi].h) hi = i; if (x.l < c[lo].l) lo = i; });
+    const down = hi < lo, i0 = down ? hi : lo, p0 = down ? c[hi].h : c[lo].l;
+    let m = null;
+    for (const x of down ? piv.highs : piv.lows) {
+      if (x.i - i0 < 10) continue;
+      const s = (x.p - p0) / (x.i - i0);
+      if (m === null || (down ? s > m : s < m)) m = s;
+    }
+    return m === null ? null : { i: i0, p: p0, m, down, now: p0 + m * (c.length - 1 - i0) };
+  }
+
+  // 엘리어트: 최근 6개 꼭짓점이 3대 규칙을 지키는 5파인지만 확인 (참고용)
+  function elliott(piv) {
+    const all = [...piv.highs.map(x => ({ ...x, h: 1 })), ...piv.lows.map(x => ({ ...x, h: -1 }))].sort((a, b) => a.i - b.i), z = [];
+    for (const x of all) {
+      const l = z[z.length - 1];
+      if (l && l.h === x.h) { if ((x.p - l.p) * x.h > 0) z[z.length - 1] = x; }
+      else z.push(x);
+    }
+    if (z.length < 6) return 0;
+    const s = z.slice(-6), d = s[1].p > s[0].p ? 1 : -1, v = s.map(x => x.p * d);
+    const w1 = v[1] - v[0], w3 = v[3] - v[2], w5 = v[5] - v[4];
+    const ok = v[2] > v[0] && v[3] > v[1] && v[4] > v[1] && v[5] > v[3] && !(w3 < w1 && w3 < w5);
+    return ok ? d : 0;
+  }
+
+  function all(c, piv3, piv5, avg) {
+    const S = series(c), n = c.length - 1, price = c[n].c, items = [];
+    const add = (g, k, v, why) => items.push({ g, k, v, why });
+    const up = S.ema20[n] > S.ema60[n] && S.ema60[n] > S.ema120[n], dn = S.ema20[n] < S.ema60[n] && S.ema60[n] < S.ema120[n];
+    add('추세', '이동평균선', up && price > S.ema20[n] ? 1 : dn && price < S.ema20[n] ? -1 : 0, up ? '정배열' : dn ? '역배열' : '혼조');
+    const top = Math.max(S.spanA[n], S.spanB[n]), bot = Math.min(S.spanA[n], S.spanB[n]);
+    const ich = price > top && S.tenkan[n] > S.kijun[n] ? 1 : price < bot && S.tenkan[n] < S.kijun[n] ? -1 : 0;
+    add('추세', '일목균형표', ich, price > top ? '구름 위' : price < bot ? '구름 아래' : '구름 안');
+    const tl = trendlines(c, piv5, avg), main = tl.long || tl.short;
+    let tv = 0, tw = '조건 맞는 선 없음';
+    if (main) {
+      const broke = (main.now - price) * main.side > 0.35 * avg;
+      tv = broke ? -main.side : sg(main.m);
+      tw = `${main.side > 0 ? '지지' : '저항'} 추세선 ${broke ? '이탈' : sg(main.m) > 0 ? '상승 중' : '하락 중'} (${main.touch}번 닿음)`;
+    }
+    add('추세', '추세선', tv, tw);
+    const ch = channel(c, main);
+    add('추세', '채널', ch ? sg(ch.m) : 0, ch ? (ch.m > 0 ? '상승 채널' : '하락 채널') : '없음');
+    const dg = diagonal(c, piv5);
+    add('추세', '빗각', dg ? sg(price - dg.now) : 0, dg ? `${dg.down ? '고점' : '저점'} 기준 사선 ${price > dg.now ? '위' : '아래'}` : '없음');
+    add('추세', 'VWAP', sg(price - S.vwap[n]), price > S.vwap[n] ? '평균 체결가 위' : '평균 체결가 아래');
+
+    const r = S.rsi[n];
+    add('모멘텀', 'RSI', r >= 55 ? 1 : r <= 45 ? -1 : 0, r.toFixed(0));
+    const h = S.hist[n], h3 = S.hist[n - 3];
+    add('모멘텀', 'MACD', h > 0 && h > h3 ? 1 : h < 0 && h < h3 ? -1 : 0, `히스토그램 ${h > h3 ? '커지는' : '줄어드는'} 중`);
+    const K = S.k[n], D = S.d[n];
+    add('모멘텀', '스토캐스틱', K < 20 && K > D ? 1 : K > 80 && K < D ? -1 : 0, `K ${K.toFixed(0)}${K < 20 ? ' 과매도' : K > 80 ? ' 과매수' : ''}`);
+    const wide = S.bbU[n] - S.bbL[n] > S.bbU[n - 5] - S.bbL[n - 5];
+    add('모멘텀', '볼린저밴드', wide ? sg(price - S.mid[n]) : 0, wide ? `폭 확대, 중심선 ${price > S.mid[n] ? '위' : '아래'}` : '폭 축소');
+
+    let uv = 0, dv = 0;
+    for (const x of c.slice(-20)) if (x.c >= x.o) uv += x.v; else dv += x.v;
+    const ratio = uv / (dv || 1);
+    add('거래량', '거래량', ratio >= 1.2 ? 1 : ratio <= 0.8 ? -1 : 0, `상승봉/하락봉 ${ratio.toFixed(2)}`);
+    const vp = profile(c);
+    add('거래량', '매물대', Math.abs(price - vp.poc) < 0.5 * avg ? 0 : sg(price - vp.poc), price > vp.poc ? '최대 매물대 위' : '최대 매물대 아래');
+
+    const z = zones(c, piv5, avg), s0 = z.sup[0], r0 = z.res[0];
+    const nearS = s0 && price - s0.hi <= 0.5 * avg, nearR = r0 && r0.lo - price <= 0.5 * avg;
+    add('가격대', '지지·저항', nearS && !nearR ? 1 : nearR && !nearS ? -1 : 0, nearS && !nearR ? '지지 바로 위' : nearR && !nearS ? '저항 바로 아래' : '중간');
+    const s = c.slice(-120);
+    let il = 0, ih = 0;
+    s.forEach((x, i) => { if (x.l < s[il].l) il = i; if (x.h > s[ih].h) ih = i; });
+    const lo = s[il].l, hi = s[ih].h, rise = ih > il, back = (rise ? hi - price : price - lo) / (hi - lo || 1);
+    add('가격대', '피보나치', back <= 0.5 ? (rise ? 1 : -1) : back > 0.618 ? (rise ? -1 : 1) : 0, `${rise ? '상승' : '하락'}분의 ${(back * 100).toFixed(0)}% 되돌림`);
+    const fib = [0.382, 0.5, 0.618].map(f => rise ? hi - (hi - lo) * f : lo + (hi - lo) * f);
+    const e = elliott(piv5);
+    return { items, S, vp, zones: z, tl, channel: ch, diag: dg, fib, elliott: e };
+  }
+  return { all, series };
+})();
 // 분석 엔진. 캔들 = {t,o,h,l,c,v,tb,ct}  (t:시작시각, tb:시장가 매수량, ct:마감시각)
+if (typeof require !== 'undefined' && typeof Ind === 'undefined') globalThis.Ind = require('./ind.js');
 const Engine = (() => {
   const SW = 3; // 스윙: 좌우 3봉
 
@@ -339,9 +533,10 @@ const Engine = (() => {
     const sw = sweep(c, piv);
     const sm = smt(c, other, piv);
     const heat = liqMap(c, price);
+    const full = ext.mode === 'all';
     const lines = confirmLines(c, piv);
     const items = [];
-    const add = (k, v, why) => items.push({ k, v, why });
+    const add = (k, v, why, g) => items.push({ k, v, why, g });
 
     const H = piv.highs.slice(-2), L = piv.lows.slice(-2);
     let big = 0;
@@ -349,45 +544,62 @@ const Engine = (() => {
       if (H[1].p > H[0].p && L[1].p > L[0].p) big = 1;
       else if (H[1].p < H[0].p && L[1].p < L[0].p) big = -1;
     }
-    add('큰 흐름', big, big > 0 ? '고점 HH, 저점 HL' : big < 0 ? '고점 LH, 저점 LL' : '고점·저점 방향이 섞임');
+    add('큰 흐름', big, big > 0 ? '고점 HH, 저점 HL' : big < 0 ? '고점 LH, 저점 LL' : '고점·저점 방향이 섞임', '추세');
 
     const hb = htfBias(htf);
-    if (htf && htf.length) add('상위 시간봉', hb, hb > 0 ? '가격>EMA20, EMA10>EMA20' : hb < 0 ? '가격<EMA20, EMA10<EMA20' : '혼조');
+    if (htf && htf.length) add('상위 시간봉', hb, hb > 0 ? '가격·EMA10 모두 EMA20 위' : hb < 0 ? '가격·EMA10 모두 EMA20 아래' : '혼조', '추세');
 
     const ev = st.events[st.events.length - 1];
     const recent = ev && ev.i >= c.length - 30;
-    add('MSS·BOS', recent ? ev.dir : 0, recent ? `${ev.dir > 0 ? '상승' : '하락'} ${ev.type}${ev.type === 'MSS' ? '(CHoCH)' : ''}${ev.strong ? ' 강한 봉' : ''}` : '최근 30봉 안에 없음');
+    add('MSS·BOS', recent ? ev.dir : 0, recent ? `${ev.dir > 0 ? '상승' : '하락'} ${ev.type}${ev.type === 'MSS' ? '(CHoCH)' : ''}${ev.strong ? ' 강한 봉' : ''}` : '최근 30봉 안에 없음', '구조 신호');
 
-    add('스윕', sw ? sw.dir : 0, sw ? (sw.dir > 0 ? '아래 손절 물량(SSL) 털고 복귀' : '위 손절 물량(BSL) 털고 복귀') : '최근 10봉 안에 없음');
+    add('스윕', sw ? sw.dir : 0, sw ? (sw.dir > 0 ? '아래 손절 물량(SSL) 털고 복귀' : '위 손절 물량(BSL) 털고 복귀') : '최근 10봉 안에 없음', '구조 신호');
 
-    if (other && other.length) add('SMT', sm ? sm.dir : 0, sm ? (sm.high ? '한쪽만 신고점 → 하락 다이버전스' : '한쪽만 신저점 → 상승 다이버전스') : '다이버전스 없음');
+    if (other && other.length) add('SMT', sm ? sm.dir : 0, sm ? (sm.high ? '한쪽만 신고점 → 하락 다이버전스' : '한쪽만 신저점 → 상승 다이버전스') : '다이버전스 없음', '구조 신호');
 
     let near = null;
     for (const g of gaps) {
       const d = g.lo > price ? g.lo - price : g.hi < price ? price - g.hi : 0;
       if (d > 0 && (!near || d < near.d)) near = { d, up: g.lo > price };
     }
-    add('FVG(끌어당김)', near ? (near.up ? 1 : -1) : 0, near ? `가장 가까운 빈 구간이 ${near.up ? '위' : '아래'}` : '빈 구간 없음');
+    add('FVG(끌어당김)', near ? (near.up ? 1 : -1) : 0, near ? `가장 가까운 빈 구간이 ${near.up ? '위' : '아래'}` : '빈 구간 없음', '가격대');
 
     if (ext.funding != null) {
       const f = ext.funding, v = f > 0.0003 ? -1 : f < -0.0001 ? 1 : 0;
-      add('펀딩비', v, `${(f * 100).toFixed(4)}% ${v < 0 ? '롱 과열' : v > 0 ? '숏 과열' : '보통'}`);
+      add('펀딩비', v, `${(f * 100).toFixed(4)}% ${v < 0 ? '롱 과열' : v > 0 ? '숏 과열' : '보통'}`, '파생·자금');
     }
     if (heat.above + heat.below > 0) {
       const v = heat.above > heat.below * 1.3 ? 1 : heat.below > heat.above * 1.3 ? -1 : 0;
-      add('청산 히트맵(추정)', v, v > 0 ? '위쪽 숏 청산 물량이 더 많음' : v < 0 ? '아래쪽 롱 청산 물량이 더 많음' : '위·아래 비슷');
+      add('청산 히트맵(추정)', v, v > 0 ? '위쪽 숏 청산 물량이 더 많음' : v < 0 ? '아래쪽 롱 청산 물량이 더 많음' : '위·아래 비슷', '파생·자금');
     }
     if (ext.etf != null) {
       const { flow, limit } = ext.etf, v = flow >= limit ? 1 : flow <= -limit ? -1 : 0;
-      add('미국 현물 ETF', v, `순유입 ${flow > 0 ? '+' : ''}${flow}M$`);
+      add('미국 현물 ETF', v, `순유입 ${flow > 0 ? '+' : ''}${flow}M$`, '파생·자금');
     }
     if (ext.ai && ext.ai.valid) {
       const v = ext.ai.p > 0.55 ? 1 : ext.ai.p < 0.45 ? -1 : 0;
-      add('AI 모델', v, `상승 추정 ${(ext.ai.p * 100).toFixed(0)}%`);
+      add('AI 모델', v, `상승 추정 ${(ext.ai.p * 100).toFixed(0)}%`, 'AI');
     }
-    const score = items.reduce((a, b) => a + b.v, 0);
-    const bias = score >= 2 ? 1 : score <= -2 ? -1 : 0;
-    const res = { recent: c.slice(-100), price, avg, piv, st, obs, gaps, liq, sw, sm, heat, lines, items, score, bias };
+    let extra = null, groups = null, need = 2;
+    if (full) {
+      extra = Ind.all(c, piv, pivots(c, 5), avg);
+      items.push(...extra.items);
+      const d = ext.dom;
+      if (d) {
+        const u = d.usdtChg > 0.1 ? -1 : d.usdtChg < -0.1 ? 1 : 0;
+        add('테더 도미넌스', u, `${d.usdtD.toFixed(2)}% (24시간 ${d.usdtChg >= 0 ? '+' : ''}${d.usdtChg.toFixed(2)}p)`, '도미넌스');
+        const b = !ext.alt ? 0 : d.btcChg > 0.2 ? -1 : d.btcChg < -0.2 ? 1 : 0;
+        add('BTC 도미넌스', b, `${d.btcD.toFixed(2)}% (24시간 ${d.btcChg >= 0 ? '+' : ''}${d.btcChg.toFixed(2)}p)${ext.alt ? '' : ' · BTC는 참고만'}`, '도미넌스');
+      }
+      // 비슷한 지표끼리 묶어 묶음당 한 표
+      const sum = {};
+      items.forEach(i => sum[i.g] = (sum[i.g] || 0) + i.v);
+      groups = Object.entries(sum).map(([g, v]) => ({ g, v: Math.sign(v), sum: v }));
+      need = 3;
+    }
+    const score = (groups || items).reduce((a, b) => a + b.v, 0);
+    const bias = score >= need ? 1 : score <= -need ? -1 : 0;
+    const res = { extra, groups, need, recent: c.slice(-100), price, avg, piv, st, obs, gaps, liq, sw, sm, heat, lines, items, score, bias };
     res.plans = { long: plan(res, 1), short: plan(res, -1) };
     return res;
   }
@@ -473,7 +685,7 @@ const Engine = (() => {
       const j = oIdx.get(k.t);
       if (j !== undefined) ow = other.slice(Math.max(0, j - WIN + 1), j + 1);
       while (htf && hk < htf.length && htf[hk].ct <= k.ct) hk++;
-      const a = analyze(win, ow, htf ? htf.slice(Math.max(0, hk - 100), hk) : null);
+      const a = analyze(win, ow, htf ? htf.slice(Math.max(0, hk - 100), hk) : null, { mode: opt.mode });
       if (!a.bias) continue;
       const p = a.bias === 1 ? a.plans.long : a.plans.short;
       if (!p || (k.c - p.entry) * p.dir <= 0) continue;
@@ -540,9 +752,9 @@ const store = {
 };
 const S = {
   sym: store.get('sym', 'BTCUSDT'), tf: store.get('tf', '1h'), range: 120,
-  opt: Object.assign({ on: true, bias: true, sound: true, wake: false, tgT: '', tgC: '', soso: '' }, store.get('opt', {})),
+  opt: Object.assign({ mode: 'all', show: ['ob', 'sr', 'tl', 'ma', 'liq'], on: true, bias: true, sound: true, wake: false, tgT: '', tgC: '', soso: '' }, store.get('opt', {})),
   etf: store.get('etf', {}), watch: store.get('watch', {}), log: store.get('log', []),
-  data: {}, A: {}, live: {}, ex: {}, ai: {}, liqRT: { BTCUSDT: [0, 0], ETHUSDT: [0, 0] }, demo: false, source: '선물', gen: 0
+  dom: null, domAt: 0, data: {}, A: {}, live: {}, ex: {}, ai: {}, liqRT: { BTCUSDT: [0, 0], ETHUSDT: [0, 0] }, demo: false, source: '선물', gen: 0
 };
 
 const short = s => s.replace('USDT', '');
@@ -600,6 +812,7 @@ async function refresh() {
   const tf = S.tf, T = TF[tf], gen = S.gen;
   try {
     await loadEtfFile();
+    await loadDom();
     const raw = {}, htf = {};
     for (const [i, sym] of SYMS.entries()) {
       if (S.demo) {
@@ -623,7 +836,7 @@ async function refresh() {
       const c = closed(raw[sym]), o = closed(raw[SYMS[1 - i]]), last = c[c.length - 1];
       const key = sym + tf + last.t;
       if (!S.ai[sym] || S.ai[sym].key !== key) S.ai[sym] = { key, r: Engine.ml(c, o) };
-      S.A[sym] = Engine.analyze(c.slice(-600), o.slice(-600), closed(htf[sym]), { funding: S.ex[sym].funding, etf: etfFor(sym), ai: S.ai[sym].r });
+      S.A[sym] = Engine.analyze(c.slice(-600), o.slice(-600), closed(htf[sym]), { funding: S.ex[sym].funding, etf: etfFor(sym), ai: S.ai[sym].r, mode: S.opt.mode, alt: i > 0, dom: domFor(c) });
       S.A[sym].c = c; S.A[sym].o = o; S.A[sym].htf = closed(htf[sym]); S.A[sym].tf = tf;
       S.live[sym] = raw[sym][raw[sym].length - 1].c;
     }
@@ -701,6 +914,22 @@ async function loadEtfFile() { // 저장소의 etf.json: 직접 입력보다 날
     if (changed) { store.set('etf', S.etf); fillEtf(); }
     $('etfNote').textContent = `자동 값: BTC ${md(j.BTC.date)}, ETH ${md(j.ETH.date)} (미국 날짜) · 출처 ${j.source}`;
   } catch { $('etfNote').textContent = '자동 값을 못 읽음 → 직접 입력'; }
+}
+// 도미넌스: CoinGecko 현재값. 24시간 변화는 전체 시총 변화율로 추정(테더 시총은 거의 고정)
+async function loadDom() {
+  if (S.demo || Date.now() - S.domAt < 3e5) return;
+  S.domAt = Date.now();
+  try {
+    const j = (await getJSON('https://api.coingecko.com/api/v3/global')).data;
+    S.dom = { btc: j.market_cap_percentage.btc, usdt: j.market_cap_percentage.usdt, total: j.market_cap_change_percentage_24h_usd / 100 };
+  } catch { S.dom = null; }
+}
+function domFor() {
+  const d = S.dom, k = S.data['BTCUSDT' + S.tf];
+  if (!d || !k) return null;
+  const back = Math.min(k.length - 1, Math.max(1, Math.round(864e5 / TF[S.tf].ms)));
+  const btc = k[k.length - 1].c / k[k.length - 1 - back].c - 1;
+  return { btcD: d.btc, usdtD: d.usdt, btcChg: d.btc * ((1 + btc) / (1 + d.total) - 1), usdtChg: d.usdt * (1 / (1 + d.total) - 1) };
 }
 function reanalyze() { S.gen++; refresh(); }
 $('etfSave').onclick = () => {
@@ -837,9 +1066,21 @@ function render() {
   renderSummary();
   const order = a.bias < 0 ? [-1, 1] : [1, -1];
   $('plans').innerHTML = order.map(d => planCard(d > 0 ? a.plans.long : a.plans.short, d)).join('');
-  $('score').innerHTML = a.items.map(i => `<tr><td style="white-space:nowrap">${i.v > 0 ? '🟢' : i.v < 0 ? '🔴' : '🟡'} ${i.k}</td><td class="r sub">${i.why}</td></tr>`).join('') +
-    (etfFor(S.sym) ? '' : '<tr><td>ETF</td><td class="r sub">입력 없음·오래됨 → 제외</td></tr>') +
-    (S.ai[S.sym].r && !S.ai[S.sym].r.valid ? '<tr><td>AI 모델</td><td class="r sub">검증 미달 → 제외</td></tr>' : '');
+  const dot = v => v > 0 ? '🟢' : v < 0 ? '🔴' : '🟡';
+  const row = i => `<tr><td style="white-space:nowrap">${dot(i.v)} ${i.k}</td><td class="r sub">${i.why}</td></tr>`;
+  let html = a.groups
+    ? a.groups.map(g => `<tr><td colspan="2" style="padding-top:10px"><b>${dot(g.v)} ${g.g}</b> <span class="sub">(묶음 1표)</span></td></tr>` + a.items.filter(i => i.g === g.g).map(row).join('')).join('')
+    : a.items.map(row).join('');
+  if (!etfFor(S.sym)) html += '<tr><td>ETF</td><td class="r sub">입력 없음·오래됨 → 제외</td></tr>';
+  if (S.ai[S.sym].r && !S.ai[S.sym].r.valid) html += '<tr><td>AI 모델</td><td class="r sub">검증 미달 → 제외</td></tr>';
+  if (a.extra) {
+    const e = a.extra.elliott;
+    html += `<tr><td>엘리어트 (참고)</td><td class="r sub">${e ? (e > 0 ? '상승' : '하락') + ' 5파 완성 후보 → 되돌림 주의' : '5파 조건 안 맞음'} · 점수 제외</td></tr>`;
+    html += '<tr><td>CME 갭</td><td class="r sub">5/29부터 CME가 24시간 거래 → 제외</td></tr>';
+    if (!a.items.some(i => i.g === '도미넌스')) html += '<tr><td>도미넌스</td><td class="r sub">불러오기 실패 → 제외</td></tr>';
+  }
+  $('score').innerHTML = html;
+  $('rule').textContent = `점수는 근거의 개수일 뿐 확률이 아닙니다. +${a.need} 이상 롱 우선, −${a.need} 이하 숏 우선.`;
   const ex = S.ex[S.sym] || {}, rt = S.liqRT[S.sym];
   $('liqbox').innerHTML = [
     ['펀딩비', ex.funding == null ? '확인 안 됨' : (ex.funding * 100).toFixed(4) + '%'],
@@ -860,8 +1101,9 @@ function renderML() {
 function draw() {
   const a = S.A[S.sym], cv = $('cv');
   if (!a || !$('t-chart').classList.contains('show')) return;
-  const W = cv.clientWidth, H = 440, dpr = window.devicePixelRatio || 1;
-  cv.width = W * dpr; cv.height = H * dpr; cv.style.height = H + 'px';
+  const on = k => S.opt.show.includes(k), subs = ['rsi', 'macd', 'stoch'].filter(on);
+  const W = cv.clientWidth, H = 440, total = H + subs.length * 80, dpr = window.devicePixelRatio || 1;
+  cv.width = W * dpr; cv.height = total * dpr; cv.style.height = total + 'px';
   const g = cv.getContext('2d'); g.scale(dpr, dpr);
   const base = a.c.slice(-600), from = Math.max(0, base.length - S.range), view = base.slice(from);
   const plotW = W - 62, price = S.live[S.sym];
@@ -884,15 +1126,17 @@ function draw() {
   };
   g.font = '10px sans-serif';
   const max = Math.max(1, ...a.heat.map.map(m => Math.max(m.long, m.short)));
-  for (const m of a.heat.map) {
+  for (const m of on('liq') ? a.heat.map : []) {
     const v = m.long + m.short, mid = (m.lo + m.hi) / 2;
     if (!v || mid < lo || mid > hi) continue;
     const w = v / max * plotW * 0.22;
     g.fillStyle = `rgba(160,120,255,${0.12 + 0.4 * v / max})`;
     g.fillRect(plotW - w, y(m.hi), w, Math.max(1, y(m.lo) - y(m.hi) - 1));
   }
-  a.obs.forEach(z => box(z, z.dir > 0 ? 'rgba(47,197,138,.2)' : 'rgba(240,97,109,.2)'));
-  a.gaps.slice(-8).forEach(z => box(z, 'rgba(232,184,74,.17)'));
+  if (on('ob')) {
+    a.obs.forEach(z => box(z, z.dir > 0 ? 'rgba(47,197,138,.2)' : 'rgba(240,97,109,.2)'));
+    a.gaps.slice(-8).forEach(z => box(z, 'rgba(232,184,74,.17)'));
+  }
   view.forEach((k, j) => {
     const cx = x(from + j), col = k.c >= k.o ? '#2fc58a' : '#f0616d';
     g.strokeStyle = g.fillStyle = col;
@@ -901,6 +1145,48 @@ function draw() {
   });
   if (p) { hline(p.entry, '#6f8dff', [], '진입'); hline(p.sl, '#f0616d', [6, 3], '손절'); hline(p.targets[0].p, '#2fc58a', [6, 3], '목표1'); }
   hline(price, '#ffffff', [1, 3], fmt(price));
+  // 추가 지표 겹쳐 그리기 (판정 방식과 상관없이 계산)
+  const X = Ind.all(base, a.piv, Engine.pivots(base, 5), a.avg), I = X.S;
+  g.save(); g.beginPath(); g.rect(0, 0, plotW, H); g.clip();
+  const curve = (arr, color, dash = []) => {
+    g.strokeStyle = color; g.setLineDash(dash); g.beginPath();
+    let started = false;
+    for (let i = from; i < base.length; i++) { if (arr[i] == null) continue; g[started ? 'lineTo' : 'moveTo'](x(i), y(arr[i])); started = true; }
+    g.stroke(); g.setLineDash([]);
+  };
+  const slant = (l, color, dash = []) => {
+    if (!l) return;
+    g.strokeStyle = color; g.setLineDash(dash); g.beginPath();
+    g.moveTo(x(l.i), y(l.p)); g.lineTo(x(base.length + 2), y(l.p + l.m * (base.length + 2 - l.i))); g.stroke(); g.setLineDash([]);
+  };
+  if (on('vp')) {
+    const mx = Math.max(...X.vp.bins);
+    X.vp.bins.forEach((v, k) => { const p = X.vp.lo + k * X.vp.step; if (p + X.vp.step < lo || p > hi) return; g.fillStyle = 'rgba(111,141,255,.22)'; g.fillRect(0, y(p + X.vp.step), v / mx * plotW * .3, Math.max(1, y(p) - y(p + X.vp.step) - 1)); });
+  }
+  if (on('ich')) {
+    for (let i = from; i < base.length; i++) { if (I.spanA[i] == null) continue; g.fillStyle = I.spanA[i] >= I.spanB[i] ? 'rgba(47,197,138,.14)' : 'rgba(240,97,109,.14)'; const y0 = y(Math.max(I.spanA[i], I.spanB[i])); g.fillRect(x(i) - step / 2, y0, step + .5, Math.max(1, y(Math.min(I.spanA[i], I.spanB[i])) - y0)); }
+    curve(I.tenkan, '#4fc3f7'); curve(I.kijun, '#ff8a65');
+  }
+  if (on('ma')) { curve(I.ema20, '#ffd54f'); curve(I.ema60, '#ba68c8'); curve(I.ema120, '#4db6ac'); }
+  if (on('bb')) { curve(I.bbU, '#90a4ae'); curve(I.mid, '#90a4ae', [3, 3]); curve(I.bbL, '#90a4ae'); }
+  if (on('vwap')) curve(I.vwap, '#ffffff', [5, 3]);
+  if (on('tl')) { slant(X.tl.long, '#4f8cff'); slant(X.tl.short, '#ff9f43'); slant(X.channel, '#4f8cff', [6, 4]); slant(X.diag, '#e56bff'); }
+  g.restore();
+  if (on('sr')) {
+    X.zones.sup.forEach(z => { hline(z.lo, '#2fc58a', [], ''); hline(z.hi, '#2fc58a', [], '지지'); });
+    X.zones.res.forEach(z => { hline(z.hi, '#f0616d', [], ''); hline(z.lo, '#f0616d', [], '저항'); });
+  }
+  if (on('fib')) X.fib.forEach((v, k) => hline(v, '#8b94a7', [2, 4], ['0.382', '0.5', '0.618'][k]));
+  subs.forEach((name, n) => {
+    const top = H + n * 80;
+    const set = name === 'rsi' ? [[I.rsi, '#ffd54f']] : name === 'macd' ? [[I.macd, '#4f8cff'], [I.sig, '#ff9f43']] : [[I.k, '#4f8cff'], [I.d, '#ff9f43']];
+    const vals = set.flatMap(s => s[0].slice(from)).concat(name === 'macd' ? I.hist.slice(from) : [0, 100]);
+    const mn = Math.min(...vals), mx = Math.max(...vals), sy = v => top + 14 + (mx - v) / (mx - mn || 1) * 60;
+    g.strokeStyle = '#262d3b'; g.beginPath(); g.moveTo(0, top + 4); g.lineTo(W, top + 4); g.stroke();
+    if (name === 'macd') for (let i = from; i < base.length; i++) { g.fillStyle = I.hist[i] >= 0 ? 'rgba(47,197,138,.5)' : 'rgba(240,97,109,.5)'; g.fillRect(x(i) - step * .35, Math.min(sy(0), sy(I.hist[i])), Math.max(1, step * .7), Math.abs(sy(I.hist[i]) - sy(0))); }
+    for (const [arr, color] of set) { g.strokeStyle = color; g.beginPath(); for (let i = from; i < base.length; i++) g[i > from ? 'lineTo' : 'moveTo'](x(i), sy(arr[i])); g.stroke(); }
+    g.fillStyle = '#8b94a7'; g.fillText({ rsi: 'RSI', macd: 'MACD', stoch: '스토캐스틱' }[name], 4, top + 14); g.fillText(set[0][0][base.length - 1].toFixed(name === 'macd' ? 1 : 0), plotW + 3, top + 44);
+  });
   a.liq.bsl.slice(-2).forEach(l => hline(l.p, '#e8b84a', [3, 3], 'BSL', Math.max(0, x(l.i))));
   a.liq.ssl.slice(-2).forEach(l => hline(l.p, '#e8b84a', [3, 3], 'SSL', Math.max(0, x(l.i))));
   g.fillStyle = '#c9cfdc';
@@ -929,7 +1215,7 @@ $('runBT').onclick = () => {
     let htf = a.htf;
     if (!S.demo) try { htf = closed(await klines(S.sym, TF[a.tf].htf, 1000)); } catch {}
     else htf = null;
-    const r = Engine.backtest(a.c, a.o, htf);
+    const r = Engine.backtest(a.c, a.o, htf, { mode: S.opt.mode });
     $('bt').innerHTML = `<div class="sub">${short(S.sym)} ${TF[a.tf].n} · 봉 ${a.c.length}개</div><table>${[
       ['거래 수', r.n + '건'], ['승률', (r.winRate * 100).toFixed(1) + '%'], ['손익비', r.payoff.toFixed(2)],
       ['누적 손익', sign(+r.total.toFixed(1)) + 'R'], ['최대 낙폭(MDD)', r.mdd.toFixed(1) + 'R']
@@ -941,29 +1227,34 @@ $('runBT').onclick = () => {
 
 $('runAll').onclick = async () => {
   if (S.demo) return toast('데모 데이터에서는 안 돼');
-  const btn = $('runAll'), rows = [];
-  let good = 0;
+  const btn = $('runAll'), rows = [], good = { base: 0, all: 0 }, sum = { base: 0, all: 0 };
   btn.disabled = true;
   const won = s => +s.total.toFixed(1);
-  const cell = s => `<td class="r ${won(s) > 0 ? 'up' : won(s) < 0 ? 'dn' : ''}">${s.n ? sign(won(s)) + '만' : '-'}<br><span class="sub">${s.n}건</span></td>`;
-  const show = note => $('all').innerHTML = `<table><tr><td class="sub">조합</td><td class="r sub">앞 70%</td><td class="r sub">뒤 30%</td></tr>${rows.join('')}</table><div class="warn">${note}</div>`;
+  const part = (label, s) => `<div class="${won(s) > 0 ? 'up' : won(s) < 0 ? 'dn' : ''}">${label} ${s.n ? sign(won(s)) + '만' : '-'} <span class="sub">${s.n}건</span></div>`;
+  const show = note => $('all').innerHTML = `<table><tr><td class="sub">조합</td><td class="r sub">기본</td><td class="r sub">전체 지표</td></tr>${rows.join('')}</table><div class="warn">${note}</div>`;
   try {
     for (const tf of Object.keys(TF)) {
-      show(`${TF[tf].n} 계산 중…`);
+      show(`${TF[tf].n} 계산 중… (몇십 초 걸림)`);
       const raw = {};
       for (const sym of SYMS) raw[sym] = closed(await klines(sym, tf, 1500));
       for (const [i, sym] of SYMS.entries()) {
         const c = raw[sym], htf = closed(await klines(sym, TF[tf].htf, 1500));
-        await new Promise(r => setTimeout(r, 30));
-        const r = Engine.backtest(c, raw[SYMS[1 - i]], htf);
         const cut = 300 + Math.floor((c.length - 300) * 0.7);
-        const a = Engine.stats(r.trades.filter(t => t.i < cut)), b = Engine.stats(r.trades.filter(t => t.i >= cut));
-        const both = won(a) > 0 && won(b) > 0;
-        if (both) good++;
-        rows.push(`<tr><td>${both ? '🟢' : '🔴'} ${short(sym)} ${TF[tf].n}${r.n < 30 ? '<br><span class="sub">거래 적음</span>' : ''}</td>${cell(a)}${cell(b)}</tr>`);
+        let row = `<tr><td>${short(sym)} ${TF[tf].n}</td>`;
+        for (const mode of ['base', 'all']) {
+          show(`${short(sym)} ${TF[tf].n} 계산 중…`);
+          await new Promise(r => setTimeout(r, 30));
+          const r = Engine.backtest(c, raw[SYMS[1 - i]], htf, { mode });
+          const a = Engine.stats(r.trades.filter(t => t.i < cut)), b = Engine.stats(r.trades.filter(t => t.i >= cut));
+          const both = won(a) > 0 && won(b) > 0;
+          if (both) good[mode]++;
+          sum[mode] += r.total;
+          row += `<td class="r">${both ? '🟢' : '🔴'}${part('앞', a)}${part('뒤', b)}</td>`;
+        }
+        rows.push(row + '</tr>');
       }
     }
-    show(`앞·뒤 둘 다 이익: ${good}개 / 8개`);
+    show(`앞·뒤 둘 다 이익: 기본 ${good.base}/8 · 전체 지표 ${good.all}/8<br>합계: 기본 ${sign(+sum.base.toFixed(1))}만 · 전체 지표 ${sign(+sum.all.toFixed(1))}만`);
   } catch (e) { show('중간에 실패: ' + e.message + ' → 다시 눌러줘'); }
   btn.disabled = false;
 };
@@ -993,11 +1284,16 @@ document.addEventListener('click', e => {
     scrollTo(0, 0); draw();
   }
   if (d.r) { S.range = +d.r; ranges(); draw(); }
+  if (d.layer) { S.opt.show = S.opt.show.includes(d.layer) ? S.opt.show.filter(x => x !== d.layer) : [...S.opt.show, d.layer]; store.set('opt', S.opt); layers(); draw(); }
+  if (d.mode && d.mode !== S.opt.mode) { S.opt.mode = d.mode; store.set('opt', S.opt); modes(); $('bt').textContent = ''; $('eq').style.height = '0'; reanalyze(); }
   if (d.copy) {
     const a = S.A[S.sym], p = d.copy > 0 ? a.plans.long : a.plans.short;
     copy(`${S.sym} ${d.copy > 0 ? '롱' : '숏'} | 진입 ${p.entry.toFixed(2)} | 손절 ${p.sl.toFixed(2)} | 목표 ${p.targets.map(t => t.p.toFixed(2)).join(' / ')}`);
   }
 });
+const LAYERS = { ob: '오더블록·FVG', sr: '지지·저항', tl: '추세선·채널·빗각', ma: '이평선', bb: '볼린저', ich: '일목', fib: '피보', vp: '매물대', vwap: 'VWAP', liq: '청산', rsi: 'RSI', macd: 'MACD', stoch: '스토캐스틱' };
+function layers() { $('layers').innerHTML = Object.entries(LAYERS).map(([k, v]) => `<button data-layer="${k}" class="${S.opt.show.includes(k) ? 'on' : ''}" style="padding:5px 9px">${v}</button>`).join(''); }
+function modes() { document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === S.opt.mode)); }
 function ranges() { $('ranges').innerHTML = [60, 120, 240].map(n => `<button data-r="${n}" class="${n === S.range ? 'on' : ''}">${n}봉</button>`).join(''); }
 $('copyAI').onclick = () => copy(summaryText());
 const bind = (id, key, isChk) => {
@@ -1014,7 +1310,7 @@ $('perm').onclick = async () => {
 $('test').onclick = () => fire('테스트 알림');
 addEventListener('resize', draw);
 
-ranges(); fillEtf(); renderHead(); renderLog();
+ranges(); layers(); modes(); fillEtf(); renderHead(); renderLog();
 refresh(); liqSocket();
 setInterval(refresh, 60000);
 setInterval(tick, 5000);
