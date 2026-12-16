@@ -90,10 +90,13 @@ a{color:var(--ac)}
       <canvas id="eq" height="0"></canvas>
       <div class="sub">같은 규칙을 과거에 적용. 펀딩·ETF·청산·AI는 과거 값이 없어 제외. 수수료 왕복 0.08% 반영, 슬리피지·펀딩비 지출 미반영. R = 손절 1번 크기.</div>
     </div>
+    <div class="card"><h2>긴 기간 검증</h2>
+      <div class="sub">15분봉 1년 · 1시간봉 3년 · 4시간봉 3년 · 일봉 약 3년. 몇 분 걸려. 끝날 때까지 이 화면 그대로 두기.</div>
+      <button id="runLong">긴 검증 실행</button><div class="sub" id="longStat"></div><div id="long"></div></div>
     <div class="card"><h2>전체 검증 (BTC·ETH × 4개 시간봉)</h2>
       <button id="runAll">전체 실행</button>
       <div id="all" style="margin-top:8px"></div>
-      <div class="sub">금액 = 한 번 손절을 1만원으로 쳤을 때 손익. 과거를 앞 70%·뒤 30%로 나눠 봄. 도미넌스·펀딩·ETF·청산은 과거 값이 없어 빠짐. 운만으로도 8개 중 1~2개는 둘 다 이익이 나올 수 있음.</div>
+      <div class="sub">금액 = 한 번 손절을 1만원으로 쳤을 때 손익. 과거를 앞 70%·뒤 30%로 나눠 봄. 도미넌스·펀딩·ETF는 과거 값이 없어 빠짐(청산 추정치는 들어감). 운만으로도 8개 중 1~2개는 둘 다 이익이 나올 수 있음.</div>
     </div>
     <div class="card"><h2>AI 모델 검증 (3봉 뒤 상승/하락)</h2><div id="ml" class="sub">데이터 대기</div></div>
   </section>
@@ -123,7 +126,7 @@ a{color:var(--ac)}
 <nav>
   <button data-t="sig" class="on">신호</button><button data-t="chart">차트</button><button data-t="map">청산·도미</button><button data-t="bt">검증</button><button data-t="set">설정</button>
 </nav>
-<script>
+<script id="engine">
 // 추가 지표. 모두 넘겨받은 캔들(마감된 봉)만 사용
 const Ind = (() => {
   const sma = (a, n) => a.map((_, i) => { if (i < n - 1) return a[i]; let s = 0; for (let j = i - n + 1; j <= i; j++) s += a[j]; return s / n; });
@@ -676,6 +679,7 @@ const Engine = (() => {
       pos = null;
     };
     for (let i = WIN; i < c.length; i++) {
+      if (opt.progress && i % 1000 === 0) opt.progress(i / c.length);
       const k = c[i];
       let busy = false;
       if (pend) {
@@ -1307,6 +1311,91 @@ $('runAll').onclick = async () => {
     show(`앞·뒤 둘 다 이익: 기본 ${good.base}/8 · 전체 지표 ${good.all}/8<br>합계: 기본 ${sign(+sum.base.toFixed(1))}만 · 전체 지표 ${sign(+sum.all.toFixed(1))}만`);
   } catch (e) { show('중간에 실패: ' + e.message + ' → 다시 눌러줘'); }
   btn.disabled = false;
+};
+
+/* ---------- 긴 기간 검증 (계산은 별도 작업자에서 돌려 화면이 안 멈춤) ---------- */
+const LONG = [['1d', 1500], ['4h', 6870], ['1h', 26580], ['15m', 35340]];
+const SPAN = { '15m': 9e5, '1h': 36e5, '4h': 144e5, '1d': 864e5, '1w': 6048e5 };
+async function history(sym, tf, bars, note) {
+  const fut = S.source === '선물', lim = fut ? 1500 : 1000;
+  const host = fut ? 'https://fapi.binance.com/fapi/v1' : 'https://data-api.binance.vision/api/v3';
+  let out = [], start = Math.floor(Date.now() - bars * SPAN[tf]), fail = 0;
+  for (;;) {
+    let b;
+    try { b = (await getJSON(`${host}/klines?symbol=${sym}&interval=${tf}&startTime=${start}&limit=${lim}`)).map(parseK); fail = 0; }
+    catch (e) { if (++fail > 4) throw e; await new Promise(r => setTimeout(r, 3000 * fail)); continue; }
+    out = out.concat(b); note(out.length);
+    if (b.length < lim) break;
+    start = b[b.length - 1].t + 1;
+  }
+  return closed(out);
+}
+function btWorker() {
+  const src = $('engine').textContent + `
+onmessage = e => { const { c, o, htf, mode } = e.data;
+  try { postMessage({ trades: Engine.backtest(c, o, htf, { mode, progress: p => postMessage({ p }) }).trades }); }
+  catch (err) { postMessage({ err: err.message }); } };`;
+  return new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+}
+const inWorker = (w, msg, onP) => new Promise((res, rej) => {
+  w.onmessage = e => { if (e.data.p != null) onP(e.data.p); else if (e.data.err) rej(new Error(e.data.err)); else res(e.data.trades); };
+  w.onerror = e => rej(new Error(e.message || '계산 실패'));
+  w.postMessage(msg);
+});
+// 우위가 0이라고 칠 때 운만으로 합계가 벗어날 수 있는 폭 (표준편차 2배)
+function luck(trades) {
+  const n = trades.length, total = trades.reduce((a, t) => a + t.r, 0);
+  if (n < 2) return { n, total, range: 0, text: '거래가 너무 적음' };
+  const mean = total / n, sd = Math.sqrt(trades.reduce((a, t) => a + (t.r - mean) ** 2, 0) / (n - 1)), range = 2 * sd * Math.sqrt(n);
+  return { n, total, range, text: total > range ? '운으로 보기 어려운 이익' : total < -range ? '확실한 손해' : '동전던지기와 구분 안 됨' };
+}
+$('runLong').onclick = async () => {
+  if (S.demo) return toast('데모 데이터에서는 안 돼');
+  const btn = $('runLong'), other = $('runAll'), stat = t => $('longStat').textContent = t;
+  btn.disabled = other.disabled = true;
+  let lock = null, w = null;
+  try { lock = await navigator.wakeLock?.request('screen'); } catch {}
+  const rows = [], all = { base: [], all: [] }, good = { base: 0, all: 0 };
+  const won = v => +v.toFixed(1), amt = v => sign(won(v)) + '만';
+  const color = v => won(v) > 0 ? 'up' : won(v) < 0 ? 'dn' : '';
+  const part = (label, s) => `<div class="${color(s.total)}">${label} ${s.n ? amt(s.total) : '-'} <span class="sub">${s.n}건</span></div>`;
+  const draw = foot => $('long').innerHTML = `<table><tr><td class="sub">조합</td><td class="r sub">기본</td><td class="r sub">전체 지표</td></tr>${rows.join('')}</table><div class="warn">${foot}</div>`;
+  $('long').textContent = '';
+  try {
+    w = btWorker();
+    let done = 0;
+    for (const [tf, bars] of LONG) {
+      const T = TF[tf], data = {}, htf = {}, tfSum = { base: [], all: [] };
+      for (const sym of SYMS) {
+        data[sym] = await history(sym, tf, bars, n => stat(`${short(sym)} ${T.n} 시세 받는 중… ${n}봉`));
+        htf[sym] = await history(sym, T.htf, Math.ceil(bars * SPAN[tf] / SPAN[T.htf]) + 120, n => stat(`${short(sym)} 상위 시간봉 받는 중… ${n}봉`));
+      }
+      for (const [i, sym] of SYMS.entries()) {
+        const c = data[sym], cut = 300 + Math.floor((c.length - 300) * 0.7);
+        const days = Math.round((c.length - 300) * SPAN[tf] / 864e5);
+        let row = `<tr><td>${short(sym)} ${T.n}<div class="sub">${days}일</div></td>`;
+        for (const mode of ['base', 'all']) {
+          const label = `${short(sym)} ${T.n} ${mode === 'base' ? '기본' : '전체 지표'} 계산 중 (${++done}/16)`;
+          stat(label);
+          const trades = await inWorker(w, { c, o: data[SYMS[1 - i]], htf: htf[sym], mode }, p => stat(`${label} ${Math.round(p * 100)}%`));
+          const a = Engine.stats(trades.filter(t => t.i < cut)), b = Engine.stats(trades.filter(t => t.i >= cut));
+          const both = won(a.total) > 0 && won(b.total) > 0;
+          if (both) good[mode]++;
+          all[mode].push(...trades); tfSum[mode].push(...trades);
+          row += `<td class="r">${both ? '🟢' : '🔴'}${part('앞', a)}${part('뒤', b)}</td>`;
+        }
+        rows.push(row + '</tr>'); draw('');
+      }
+      const cell = m => { const l = luck(tfSum[m]); return `<td class="r"><b class="${color(l.total)}">${amt(l.total)}</b> <span class="sub">${l.n}건</span></td>`; };
+      rows.push(`<tr><td><b>${T.n} 합</b></td>${cell('base')}${cell('all')}</tr>`); draw('');
+    }
+    const line = (name, m) => { const l = luck(all[m]); return `<b>${name}</b>: ${amt(l.total)} (${l.n}건) · 둘 다 이익 ${good[m]}/8<br>운 범위 ±${Math.round(l.range)}만 → ${l.text}`; };
+    draw(line('기본', 'base') + '<br>' + line('전체 지표', 'all'));
+    stat('검증 끝 ✅');
+  } catch (e) { stat('중간에 실패: ' + e.message + ' → 다시 눌러줘'); }
+  if (w) w.terminate();
+  if (lock) lock.release().catch(() => {});
+  btn.disabled = other.disabled = false;
 };
 
 function summaryText() {
