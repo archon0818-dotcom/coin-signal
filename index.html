@@ -88,7 +88,7 @@ a{color:var(--ac)}
       <button id="runBT">실행</button>
       <div id="bt" style="margin-top:8px"></div>
       <canvas id="eq" height="0"></canvas>
-      <div class="sub">같은 규칙을 과거에 적용. 펀딩·ETF·청산·AI는 과거 값이 없어 제외. 수수료 왕복 0.08% 반영, 슬리피지·펀딩비 지출 미반영. R = 손절 1번 크기.</div>
+      <div class="sub">같은 규칙을 과거에 적용. 펀딩·ETF·AI는 과거 값이 없어 제외(청산 추정치는 들어감). 수수료 왕복 0.08% 반영, 슬리피지·펀딩비 지출 미반영. R = 손절 1번 크기.</div>
     </div>
     <div class="card"><h2>긴 기간 검증</h2>
       <div class="sub">15분봉 1년 · 1시간봉 3년 · 4시간봉 3년 · 일봉 약 3년. 몇 분 걸려. 끝날 때까지 이 화면 그대로 두기.</div>
@@ -675,7 +675,7 @@ const Engine = (() => {
     const oIdx = new Map((other || []).map((x, i) => [x.t, i]));
     const close = (price, i) => {
       const r = (price - pos.entry) * pos.dir / pos.risk - pos.entry * fee / pos.risk;
-      trades.push({ i, r, dir: pos.dir });
+      trades.push({ i, r, dir: pos.dir, cost: pos.entry * fee / pos.risk }); // cost = 수수료가 손절 1번의 몇 배인지
       pos = null;
     };
     for (let i = WIN; i < c.length; i++) {
@@ -1342,6 +1342,9 @@ const inWorker = (w, msg, onP) => new Promise((res, rej) => {
   w.onerror = e => rej(new Error(e.message || '계산 실패'));
   w.postMessage(msg);
 });
+// 수수료를 빼기 전 결과와 손절폭(중간값, %). 신호 자체가 나쁜지 수수료 때문인지 가르는 용도
+const gross = trades => luck(trades.map(t => ({ r: t.r + t.cost })));
+const stopPct = trades => { const a = trades.map(t => .08 / t.cost).sort((x, y) => x - y); return a.length ? a[a.length >> 1].toFixed(2) : '-'; };
 // 우위가 0이라고 칠 때 운만으로 합계가 벗어날 수 있는 폭 (표준편차 2배)
 function luck(trades) {
   const n = trades.length, total = trades.reduce((a, t) => a + t.r, 0);
@@ -1386,10 +1389,10 @@ $('runLong').onclick = async () => {
         }
         rows.push(row + '</tr>'); draw('');
       }
-      const cell = m => { const l = luck(tfSum[m]); return `<td class="r"><b class="${color(l.total)}">${amt(l.total)}</b> <span class="sub">${l.n}건</span></td>`; };
-      rows.push(`<tr><td><b>${T.n} 합</b></td>${cell('base')}${cell('all')}</tr>`); draw('');
+      const cell = m => { const l = luck(tfSum[m]); return `<td class="r"><b class="${color(l.total)}">${amt(l.total)}</b> <span class="sub">${l.n}건</span><div class="sub">수수료 전 ${amt(gross(tfSum[m]).total)}</div></td>`; };
+      rows.push(`<tr><td><b>${T.n} 합</b><div class="sub">손절폭 ${stopPct(tfSum.base)}%</div></td>${cell('base')}${cell('all')}</tr>`); draw('');
     }
-    const line = (name, m) => { const l = luck(all[m]); return `<b>${name}</b>: ${amt(l.total)} (${l.n}건) · 둘 다 이익 ${good[m]}/8<br>운 범위 ±${Math.round(l.range)}만 → ${l.text}`; };
+    const line = (name, m) => { const l = luck(all[m]); return `<b>${name}</b>: ${amt(l.total)} (${l.n}건) · 둘 다 이익 ${good[m]}/8<br>운 범위 ±${Math.round(l.range)}만 → ${l.text}<br>수수료 전 ${amt(gross(all[m]).total)} → ${gross(all[m]).text}`; };
     draw(line('기본', 'base') + '<br>' + line('전체 지표', 'all'));
     stat('검증 끝 ✅');
   } catch (e) { stat('중간에 실패: ' + e.message + ' → 다시 눌러줘'); }
