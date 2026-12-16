@@ -1378,10 +1378,10 @@ function renderFc() {
   const when = new Date(end).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
   const sp = (v, d = 1) => (v * 100).toFixed(d) + '%';
   const accText = !acc ? '과거 적중률 계산 중…' : acc.fail ? '적중률 계산 실패 (1분 뒤 다시)'
-    : `<b>${acc.pass ? '✅ 검증 합격' : '❌ 검증 불합격'}</b> · 방향 적중 <b>${sp(acc.hit)}</b> (동전 50% · ${acc.n.toLocaleString()}번)<br>오차 ${sp(acc.errModel, 2)} · "그대로"라고 찍으면 ${sp(acc.errNaive, 2)}`;
+    : `<b>${acc.pass ? '✅ 검증 합격' : '❌ 검증 불합격'}</b> · 방향 적중 <b>${sp(acc.hit)}</b> (동전 50% · ${acc.n.toLocaleString()}번)<br>오차 ${sp(acc.errModel, 2)} · "그대로"라고 찍으면 ${sp(acc.errNaive, 2)}${acc.pass ? '' : '<br><b>→ 이 예상 숫자로 진입하지 마</b>'}`;
   $('fcCard').innerHTML = `<div style="display:flex;justify-content:space-between;gap:8px">
       <div><div class="sub">${short(S.sym)} · 현재가</div><div class="big">${fmt(price)}</div><div class="sub">마감가 대비 <span class="${price >= f.last.c ? 'up' : 'dn'}">${pct(price, f.last.c)}</span></div></div>
-      <div style="text-align:right"><div class="sub">${h}봉 후 예상 종가</div><div class="big ${up ? 'up' : 'dn'}">${fmt(f.price)}</div><div class="sub">${when} · 마감가 대비 <span class="${up ? 'up' : 'dn'}">${pct(f.price, f.last.c)}</span></div></div></div>
+      <div style="text-align:right"><div class="sub">${h}봉 후 예상 종가</div><div class="big ${acc && acc.pass ? (up ? 'up' : 'dn') : 'sub'}" style="font-size:24px">${fmt(f.price)}</div><div class="sub">${when} · 마감가 대비 <span class="${up ? 'up' : 'dn'}">${pct(f.price, f.last.c)}</span></div></div></div>
     <div class="sub" style="margin-top:4px">기준 마감가 ${fmt(f.last.c)} · 80% 범위 <b>${fmt(f.low)} ~ ${fmt(f.high)}</b><br>비슷했던 과거 ${f.n}번: 올라감 ${f.up} · 내려감 ${f.down}</div>
     <div class="${acc && acc.pass ? 'sub' : 'warn'}" style="font-size:13px;margin-top:6px">${accText}</div>
     <div class="row" style="margin:8px 0 0">${[4, 8, 12].map(n => `<button data-h="${n}" class="${n === h ? 'on' : ''}" style="padding:4px">${n}봉 후</button>`).join('')}</div>`;
