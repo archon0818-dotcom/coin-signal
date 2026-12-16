@@ -49,28 +49,36 @@ summary .sub{font-weight:400}
   <div class="sub" id="status">연결 중…</div>
 </header>
 <main>
-  <section class="tab" id="t-sig">
+  <section class="tab show" id="t-sig">
+    <div class="card" id="today"><span class="sub">일봉 받는 중…</span></div>
+    <div id="coins"></div>
+    <div class="card" id="ledger"></div>
+    <div class="card" id="past"></div>
+    <div class="card warn" style="font-size:13px"><b>알고 써</b><br>· 사라/팔아라는 <b>오전 9시 가격</b>으로만 정해짐<br>· 10번 중 8번쯤은 작게 잃고, 가끔 크게 벌어. 골라서 따라 하면 큰 걸 놓쳐<br>· 현물만. 선물·배율은 검증 불합격<br>· 과거에 됐다고 앞으로 된다는 보장 없음</div>
+    <details id="detail"><summary>자세히 (위에서 고른 코인)<div class="sub">평균선 · 지난 매매 · 선물</div></summary>
     <div class="row"><button data-fut="0">현물</button><button data-fut="1">선물</button></div>
     <div class="card" id="trendSig"><span class="sub">일봉 받는 중…</span></div>
     <div class="card warn" id="warnBox" style="font-size:13px"><b>알고 써</b><br>· 현물만. 선물·레버리지로 하면 이 검증은 해당 없음<br>· 중간에 반토막 넘게 빠진 적 있음<br>· 과거에 됐다고 앞으로 된다는 보장 없음<br>· 바이낸스 달러 가격 기준 → 원화 거래소는 환율·김프만큼 다를 수 있음</div>
     <div class="card" id="trendHist"></div>
-    
-    <h2 style="margin:14px 0 6px">단타 대기 자리 (참고 · 검증에서 손해)</h2>
+    </details>
+  </section>
+
+  <section class="tab" id="t-chart">
+    <div id="layers" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px"></div>
+    <div class="row" id="ranges"></div>
+    <div class="card" style="padding:4px"><canvas id="cv"></canvas></div>
+    <div class="sub">초록/빨강 상자 = 오더블록(OB) · 노랑 상자 = FVG. 참고용이고 매매 신호는 <b>신호</b> 탭만 봐 (OB·FVG 검증: 동전던지기~손해)</div>
+    <details id="more"><summary>지표 더 켜기</summary><div id="layers2" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px"></div>
+      <div class="sub">보라 막대 = 청산 추정(내 계산) · 파란 막대 = 매물대 · 이평선: 노랑 20 · 보라 60 · 청록 120 · 사선: 추세선·채널·빗각</div></details>
+  <details id="fcBox"><summary>예상 종가<div class="sub">참고만. 8칸 검증 전부 불합격</div></summary>
+      <div class="card" id="fcCard"><span class="sub">불러오는 중…</span></div></details>
+    <details id="scalp"><summary>단타 대기 자리<div class="sub">참고만. 검증에서 손해</div></summary>
     <div class="card" id="summary"><span class="sub">데이터를 불러오는 중…</span></div>
     <div id="plans"></div>
     <details id="old"><summary>근거 점수판<div class="sub">점수는 근거 개수일 뿐 확률이 아님</div></summary>
     <div class="card"><h2>근거 점수판</h2><table id="score"></table><div class="sub" id="rule"></div></div>
     </details>
-  </section>
-
-  <section class="tab show" id="t-chart">
-    <div class="card" id="fcCard"><span class="sub">불러오는 중…</span></div>
-    <div id="layers" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px"></div>
-    <div class="row" id="ranges"></div>
-    <div class="card" style="padding:4px"><canvas id="cv"></canvas></div>
-    <div class="sub">민트 점선 = 예상 종가, 옅은 부채꼴 = 80% 범위 · 초록/빨강 상자 = 오더블록(OB) · 노랑 상자 = FVG · 롱/숏 대기 = 진입대<br>대기 자리·OB·FVG는 참고용 (검증: 동전던지기~손해)</div>
-    <details id="more"><summary>지표 더 켜기</summary><div id="layers2" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px"></div>
-      <div class="sub">보라 막대 = 청산 추정(내 계산) · 파란 막대 = 매물대 · 이평선: 노랑 20 · 보라 60 · 청록 120 · 사선: 추세선·채널·빗각</div></details>
+    </details>
   </section>
 
   <section class="tab" id="t-map">
@@ -126,6 +134,8 @@ summary .sub{font-weight:400}
   </section>
 
   <section class="tab" id="t-set">
+    <div class="card"><h2>앱 꺼져도 오는 알림 (텔레그램 봇)</h2><div class="sub">GitHub이 매일 9시 7분쯤 확인해서 신호가 바뀌면 보냄. 저장소에 TG_TOKEN, TG_CHAT 두 개를 넣으면 켜짐.</div>
+      <a class="cg" target="_blank" rel="noopener" href="https://github.com/archon0818-dotcom/coin-signal/settings/secrets/actions">비밀값 넣기</a></div>
     <div class="card"><h2>알림 기록</h2><div id="log" class="sub">아직 없음</div></div>
     <div class="card"><h2>알림</h2>
       <label class="chk"><input type="checkbox" id="sOn">알림 켜기 (추세 신호가 바뀔 때)</label>
@@ -152,7 +162,7 @@ summary .sub{font-weight:400}
   <div class="sub" style="text-align:center;padding:8px">참고용 분석이며 매매 추천이 아닙니다.</div>
 </main>
 <nav>
-  <button data-t="chart" class="on">차트</button><button data-t="sig">진입</button><button data-t="map">수급</button><button data-t="set">알림</button><button data-t="bt">검증</button>
+  <button data-t="sig" class="on">신호</button><button data-t="chart">차트</button><button data-t="map">수급</button><button data-t="set">알림</button><button data-t="bt">검증</button>
 </nav>
 <script id="engine">
 // 추가 지표. 모두 넘겨받은 캔들(마감된 봉)만 사용
@@ -819,18 +829,29 @@ const Engine = (() => {
   // ---- 여러 코인에 나눠 담기 · 출렁임에 맞춰 적게 사기 ----
   // data = { 종목: 일봉[] }. 매일 9시 마감: 꺼진 건 팔고, 새로 켜진 건 (전체 자산 ÷ 코인 수 × 비중)만큼 삼.
   // 비중 = volT ? min(1, volT ÷ 최근 30일 연환산 변동성) : 1. 비중은 살 때 한 번만 정함.
+  // 살 때 비중: 최근 30일이 많이 출렁였으면 적게. min(1, 50% ÷ 연환산 변동성)
+  const LEDGER = { start: Date.UTC(2026, 11, 16), volT: 0.5 }; // 가상 장부 시작: 12/17 오전 9시 마감부터
+  function volWeight(c, i = c.length - 1, volT = LEDGER.volT) {
+    if (!volT || i < 30) return 1;
+    let q = 0; for (let k = i - 29; k <= i; k++) q += Math.log(c[k].c / c[k - 1].c) ** 2;
+    return Math.min(1, volT / (Math.sqrt(q / 30 * 365) || 1e-9));
+  }
+  // 코인별 지금 상태. share = 살 때 쓸 돈 (전체 자산 대비)
+  function todayPlan(data) {
+    const N = Object.keys(data).length;
+    return Object.entries(data).map(([sym, c]) => {
+      const g = trendSignal(c), last = c[c.length - 1];
+      let i = c.length - 1; if (g.on) while (i > 0 && c[i].t > g.since) i--; // 보유 중이면 산 날 기준
+      return { sym, g, last, flipped: g.since === last.t, share: volWeight(c, i) / N };
+    });
+  }
   function port(data, { from = 0, to = Infinity, volT = 0, fee = 0.001, initial = true } = {}) {
     const syms = Object.keys(data), N = syms.length, info = {}, days = new Set();
     for (const s of syms) {
       const c = data[s], pos = trendPos(c).vote, m = new Map();
       for (let i = 0; i < c.length; i++) {
         const on = i >= 100 && !!pos[i];
-        let w = 1;
-        if (volT && i >= 30) {
-          let q = 0; for (let k = i - 29; k <= i; k++) q += Math.log(c[k].c / c[k - 1].c) ** 2;
-          w = Math.min(1, volT / (Math.sqrt(q / 30 * 365) || 1e-9));
-        }
-        m.set(c[i].t, { c: c[i].c, on, fresh: on && !(i - 1 >= 100 && pos[i - 1]), w });
+        m.set(c[i].t, { c: c[i].c, on, fresh: on && !(i - 1 >= 100 && pos[i - 1]), w: volWeight(c, i, volT) });
         if (c[i].t >= from && c[i].t < to) days.add(c[i].t);
       }
       info[s] = { m, endT: c.length ? c[c.length - 1].t : 0 };
@@ -1130,7 +1151,7 @@ const Engine = (() => {
     return { p: prob(norm(feat(c.length - 1))), acc, base, n, H, valid: acc - base >= Math.max(0.03, se), need: Math.max(0.03, se) };
   }
 
-  return { analyze, backtest, mtf, trendPos, trendTest, exitTest, port, holdMany, portTest, trendSignal, voteSig, futRun, futTest, fcPrep, forecastAt, forecast, forecastTest, ml, pivots, structure, fvgs, orderBlocks, smt, liqMap, avgRange, stats };
+  return { analyze, backtest, mtf, trendPos, trendTest, exitTest, port, holdMany, portTest, LEDGER, volWeight, todayPlan, trendSignal, voteSig, futRun, futTest, fcPrep, forecastAt, forecast, forecastTest, ml, pivots, structure, fvgs, orderBlocks, smt, liqMap, avgRange, stats };
 })();
 
 </script>
@@ -1452,6 +1473,8 @@ const sign = v => (v > 0 ? '+' : '') + v;
 // 새 배치로 처음 열 때 한 번: 차트 표시를 기본 5개로
 if (!S.opt.v2) { S.opt.v2 = 1; S.opt.show = ['fc', 'ob', 'fvg', 'mss', 'entry']; store.set('opt', S.opt); }
 
+if (!S.opt.v3) { S.opt.v3 = 1; S.opt.show = ['ob', 'fvg', 'mss']; S.opt.fut = false; store.set('opt', S.opt); }
+
 /* ---------- N봉 후 예상 종가 ---------- */
 const ACC_BARS = { '15m': 17520, '1h': 8760, '4h': 6570, '1d': 3600 };
 let accBusy = false;
@@ -1490,7 +1513,7 @@ function renderFc() {
     <div class="sub" style="margin-top:4px">기준 마감가 ${fmt(f.last.c)} · 80% 범위 <b>${fmt(f.low)} ~ ${fmt(f.high)}</b><br>비슷했던 과거 ${f.n}번: 올라감 ${f.up} · 내려감 ${f.down}</div>
     <div class="${acc && acc.pass ? 'sub' : 'warn'}" style="font-size:13px;margin-top:6px">${accText}</div>
     <div class="row" style="margin:8px 0 0">${[4, 8, 12].map(n => `<button data-h="${n}" class="${n === h ? 'on' : ''}" style="padding:4px">${n}봉 후</button>`).join('')}</div>`;
-  if ($('t-chart').classList.contains('show')) loadAcc();
+  if ($('t-chart').classList.contains('show') && $('fcBox').open) loadAcc();
 }
 $('runFc').onclick = async () => {
   if (S.demo) return toast('데모 데이터에서는 안 돼');
@@ -1558,7 +1581,9 @@ async function loadTrend() {
       S.td[sym] = c; S.trend[sym] = g;
       if (!demo) {
         const seen = store.get('trendSeen', {});
-        if (S.opt.on && seen[sym] !== undefined && seen[sym] !== g.on) fire(`[${short(sym)} 추세] ${S.opt.fut ? (g.on ? '🟢 롱 신호' : '🔴 숏 신호 (선물은 검증 불합격)') : g.on ? '🟢 사기 신호' : '⚪ 팔기 신호'} · ${day(g.since)} 오전 9시 가격 ${fmt(g.sinceP)} · ${g.on ? '팔기' : '사기'} 기준: 9시 가격 ${fmt(g.flip)} ${g.on ? '아래' : '위'}`);
+        if (S.opt.on && seen[sym] !== undefined && seen[sym] !== g.on) fire(g.on
+          ? `[${short(sym)}] 🟢 사기 · 총액의 ${Math.round(Engine.volWeight(c) * 50)}% · 손절: 9시 가격 ${fmt(g.flip)} 아래면 팔기`
+          : `[${short(sym)}] ⚪ 팔기 · 가진 것 전부 · 9시 가격 ${fmt(g.sinceP)}`);
         seen[sym] = g.on; store.set('trendSeen', seen);
       }
       renderHead(); renderTrend();
@@ -1595,7 +1620,63 @@ function renderFut(g, price) {
     <table>${g.mild.map((r, i) => row(`선물 ${i + 1}배`, r.all.mult, r.back.mult, r.all.mdd)).join('')}</table>
     <div class="sub">선물 = 롱+숏. 맨 위 표는 연 30%(빡센 가정). 배율을 올릴수록 최대 하락이 커짐.</div>`;
 }
+let pastCache = {};
+const TWO = () => S.td.BTCUSDT && S.td.ETHUSDT ? { BTCUSDT: S.td.BTCUSDT, ETHUSDT: S.td.ETHUSDT } : null;
+const won = m => `${Math.round(m * 100).toLocaleString()}만`;
+function renderSignal() {
+  const data = TWO();
+  if (!data) return;
+  const P = Engine.todayPlan(data), at = t => new Date(t).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', weekday: 'short' });
+  const checked = P[0].last.t + 864e5, next = checked + 864e5, late = Date.now() > next + 36e5;
+  const buyText = p => `총액의 <b>${Math.round(p.share * 100)}%</b>어치 (100만원이면 ${Math.round(p.share * 100)}만원)`;
+  const todo = P.filter(p => p.flipped).map(p => p.g.on
+    ? `<div class="big up">🟢 ${short(p.sym)} 사기</div><div>${buyText(p)}<br>손절: 9시 가격이 <b>${fmt(p.g.flip)}</b> 아래면 팔기</div>`
+    : `<div class="big dn">⚪ ${short(p.sym)} 팔기</div><div>가진 ${short(p.sym)} 전부</div>`);
+  $('today').innerHTML = `<h2>오늘 할 일 · ${at(checked)} 9시 가격 기준${S.demo ? ' · 데모' : ''}</h2>
+    ${late ? '<div class="warn">새 일봉을 아직 못 받음 → 잠깐 뒤 다시 열어줘</div>' : todo.length ? todo.join('<hr style="border-color:var(--line);margin:8px 0">') : '<div class="big">없음. 기다려</div>'}
+    <div class="sub" style="margin-top:6px">다음 확인: ${at(next)} 오전 9시</div>`;
+  $('coins').innerHTML = P.map(p => {
+    const g = p.g, price = S.live[p.sym] ?? p.last.c;
+    const crossed = g.on ? price < g.flip : price > g.flip, gap = Math.abs(g.flip / price - 1) * 100;
+    const dist = crossed ? `<b class="${g.on ? 'dn' : 'up'}">지금 이미 ${g.on ? '아래' : '위'}</b>` : `${gap.toFixed(1)}% ${g.on ? '내려가면' : '올라가면'}`;
+    return `<div class="card"><div style="display:flex;justify-content:space-between;align-items:baseline"><b style="font-size:17px">${short(p.sym)}</b><b class="${g.on ? 'up' : 'sub'}" style="font-size:15px">${g.on ? '🟢 보유' : '⚪ 대기'}</b></div>
+      <table><tr><td>지금</td><td class="r"><b>${fmt(price)}</b></td></tr>
+      <tr><td>${g.on ? '손절(팔기) 기준' : '사는 기준'}<div class="sub">9시 가격이 ${g.on ? '아래' : '위'}면</div></td><td class="r"><b>${fmt(g.flip)}</b><div class="sub">${dist}</div></td></tr>
+      <tr><td>${g.on ? '산 신호' : '팔기 신호'}</td><td class="r">${day(g.since)}<div class="sub">${fmt(g.sinceP)}${g.on ? ' → ' + pct(price, g.sinceP) : ''}</div></td></tr>
+      <tr><td>${g.on ? '샀어야 할 금액' : '사게 되면'}</td><td class="r">총액의 ${Math.round(p.share * 100)}%</td></tr></table>
+      ${crossed ? `<div class="warn">다음 9시 가격도 ${fmt(g.flip)} ${g.on ? '아래면 팔기' : '위면 사기'} 신호가 뜸. 지금은 아직 아무것도 하지 마</div>` : ''}
+      ${g.on ? '<div class="sub" style="margin-top:6px">지금 안 갖고 있으면 따라 사지 말고 새 🟢 사기 알림부터 시작</div>' : ''}</div>`;
+  }).join('');
+  renderLedger(data); renderPast(data);
+}
+function renderLedger(data) {
+  const L = Engine.LEDGER, r = Engine.port(data, { from: L.start, volT: L.volT, initial: false });
+  const open = Object.entries(r.hold), price = (sym, h) => S.live[sym] ?? h.now / h.qty;
+  const value = r.cash + open.reduce((a, [sym, h]) => a + h.qty * price(sym, h), 0);
+  const sp = v => `${v >= 0 ? '+' : ''}${(v * 100).toFixed(1)}%`;
+  const rows = open.map(([sym, h]) => `<tr><td>${short(sym)} 보유 중<div class="sub">${day(h.inT)} ${fmt(h.inP)}에 ${Math.round(h.cost * 100)}만원</div></td><td class="r ${price(sym, h) >= h.inP ? 'up' : 'dn'}">${sp(h.qty * price(sym, h) / h.cost - 1)}</td></tr>`)
+    .concat(r.trades.slice().reverse().slice(0, 20).map(t => `<tr><td>${short(t.s)} ${day(t.inT)} → ${day(t.outT)}<div class="sub">${fmt(t.inP)} → ${fmt(t.outP)}</div></td><td class="r ${t.ret > 0 ? 'up' : 'dn'}">${sp(t.ret)}</td></tr>`));
+  $('ledger').innerHTML = `<h2>가상 장부 · 12/17부터 (진짜 돈 아님)</h2>
+    <div class="big">${(value * 100).toFixed(1)}만원 <span class="sub">시작 100만원 · ${sp(value - 1)}</span></div>
+    ${rows.length ? `<table>${rows.join('')}</table>` : '<div class="sub">아직 거래 없음. 새 사기 신호가 뜨면 자동으로 적힘</div>'}
+    <div class="sub">9시 가격에 샀다 팔았다고 치고, 수수료 0.1%씩 뺌. 끝난 매매 ${r.trades.length}번.</div>`;
+}
+function renderPast(data) {
+  const key = data.BTCUSDT[data.BTCUSDT.length - 1].t + '|' + data.ETHUSDT[data.ETHUSDT.length - 1].t;
+  if (pastCache.key === key) return;
+  const from = Date.UTC(2018, 9, 15), back = Date.UTC(2022, 0, 1), v = Engine.LEDGER.volT;
+  const a = Engine.port(data, { from, volT: v }), b = Engine.port(data, { from: back, volT: v }), h = Engine.holdMany(data, { from }), hb = Engine.holdMany(data, { from: back });
+  const win = a.trades.filter(t => t.ret > 0).length, n = a.trades.length;
+  pastCache.key = key;
+  $('past').innerHTML = `<h2>과거에 그대로 따라 했다면 (100만원)</h2>
+    <table><tr><td></td><td class="r sub">이 방식</td><td class="r sub">그냥 들기</td></tr>
+    <tr><td>2018.10~지금</td><td class="r"><b>${won(a.mult)}</b></td><td class="r">${won(h.mult)}</td></tr>
+    <tr><td>2022년부터</td><td class="r"><b>${won(b.mult)}</b></td><td class="r">${won(hb.mult)}</td></tr>
+    <tr><td>제일 많이 빠진 폭</td><td class="r"><b>-${Math.round(a.mdd * 100)}%</b></td><td class="r">-${Math.round(h.mdd * 100)}%</td></tr></table>
+    <div class="sub">끝난 매매 ${n}번 중 이익 ${win}번 (${n ? Math.round(win / n * 100) : 0}%). BTC·ETH 반반, 출렁이면 적게 사는 방식.</div>`;
+}
 function renderTrend() {
+  renderSignal();
   const g = S.trend[S.sym];
   document.querySelectorAll('[data-fut]').forEach(b => b.classList.toggle('on', !!+b.dataset.fut === S.opt.fut));
   $('warnBox').innerHTML = WARN[S.opt.fut ? 1 : 0];
@@ -1616,7 +1697,7 @@ function renderTrend() {
     <div class="sub">3개 중 2개 이상 위면 보유, 아니면 현금.</div>`;
   const P = g.perf, v = P.rows.vote, h = P.rows.hold, money = m => `${Math.round(m * 100).toLocaleString()}만`, n = g.trades.length;
   const sp = r => `${r >= 0 ? '+' : ''}${Math.round(r * 100)}%`;
-  $('trendHist').innerHTML = `<h2>과거 성적 · 2018.3~지금 (100만원 넣었다면)</h2>
+  $('trendHist').innerHTML = `<h2>과거 성적 · 2018.3~지금 · 이 코인에 100만원 전부</h2>
     <table><tr><td></td><td class="r sub">이 규칙</td><td class="r sub">그냥 들기</td></tr>
     <tr><td>전체</td><td class="r"><b>${money(v.all.mult)}</b></td><td class="r">${money(h.all.mult)}</td></tr>
     <tr><td>2022년부터만</td><td class="r"><b>${money(v.back.mult)}</b></td><td class="r">${money(h.back.mult)}</td></tr>
@@ -1630,7 +1711,7 @@ function renderTrend() {
 function renderHead() {
   $('domNow').textContent = domText() ? `점수에 쓰는 값: ${domText()} (24시간) · 코인게코 기준이라 위 차트 숫자와 조금 달라` : '점수에 쓰는 값을 못 불러옴';
   showMaps();
-  document.querySelectorAll('.cg').forEach(e => e.href = 'https://www.coinglass.com/pro/futures/LiquidationHeatMap?coin=' + short(S.sym));
+  document.querySelectorAll('.cg:not([href*=github])').forEach(e => e.href = 'https://www.coinglass.com/pro/futures/LiquidationHeatMap?coin=' + short(S.sym));
   $('syms').innerHTML = SYMS.map(s => {
       return `<button data-s="${s}" class="${s === S.sym ? 'on' : ''}"><b>${short(s)}</b> ${fmt(S.live[s])} ${S.trend[s] ? (S.trend[s].on ? '🟢' : S.opt.fut ? '🔴' : '⚪') : ''}</button>`;
   }).join('');
@@ -2198,7 +2279,7 @@ document.addEventListener('click', e => {
     setTimeout(() => { renderHead(); window.scrollTo(0, 0); }, 0);
     document.querySelectorAll('.tab').forEach(x => x.classList.toggle('show', x.id === 't-' + d.t));
     document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
-    scrollTo(0, 0); draw(); renderFc();
+    $('tfs').style.display = d.t === 'sig' ? 'none' : ''; scrollTo(0, 0); draw(); renderFc();
   }
   if (d.r) { S.range = +d.r; ranges(); draw(); }
   if (d.layer) { S.opt.show = S.opt.show.includes(d.layer) ? S.opt.show.filter(x => x !== d.layer) : [...S.opt.show, d.layer]; store.set('opt', S.opt); layers(); draw(); }
@@ -2235,6 +2316,7 @@ $('test').onclick = () => fire('테스트 알림');
 addEventListener('resize', draw);
 
 ranges(); layers(); modes(); fillEtf(); renderHead(); renderLog();
+$('tfs').style.display = 'none'; $('fcBox').ontoggle = () => renderFc();
 refresh(); liqSocket();
 setInterval(refresh, 60000);
 setInterval(tick, 5000);
