@@ -806,7 +806,7 @@ const Engine = (() => {
     });
   }
   // sig[i] = i봉 종가에 정한 포지션(1 롱, 0 현금, -1 숏). fund = 롱이 봉마다 내는 비율, recv = 숏이 받는 비율
-  function futRun(c, sig, a, b, { L = 1, fee = 0.0005, fund = 0, recv = 0, mm = 0.005 } = {}) {
+  function futRun(c, sig, a, b, { L = 1, fee = 0.0005, fund = 0, recv = 0, rates = null, mm = 0.005 } = {}) {
     let eq = 1, peak = 1, mdd = 0, liq = 0, trades = 0, win = 0, sw = 0, sl = 0;
     const mark = v => { if (v > peak) peak = v; else if (1 - v / peak > mdd) mdd = 1 - v / peak; };
     for (let s = a; s < b;) {
@@ -817,7 +817,7 @@ const Engine = (() => {
       for (let k = s + 1; k <= end; k++) {
         const worst = p > 0 ? c[k].l : c[k].h;
         if (1 - paid + p * L * (worst / P0 - 1) <= mm * L * worst / P0) { dead = true; break; }
-        paid += (p > 0 ? fund : -recv) * L * c[k].c / P0;
+        paid += (rates ? p * rates[k] : p > 0 ? fund : -recv) * L * c[k].c / P0; // rates[k] = k봉 동안의 실제 펀딩(+면 롱이 냄)
         val = 1 - paid + p * L * (c[k].c / P0 - 1);
         mark(eq * Math.max(0, val));
       }
@@ -830,11 +830,11 @@ const Engine = (() => {
     return { mult: eq, mdd, liq, trades, win, avgWin: win ? sw / win : 0, avgLoss: trades > win ? sl / (trades - win) : 0 };
   }
   // both: 신호 없을 때 현금 대신 숏
-  function futTest(c, { L = 1, both = false, fee = 0.0005, yearFund = 0.3, yearRecv = 0, barsPerYear = 365, from = 200, split = Date.UTC(2022, 0, 1) } = {}) {
+  function futTest(c, { L = 1, both = false, fee = 0.0005, yearFund = 0.3, yearRecv = 0, rates = null, barsPerYear = 365, from = 200, split = Date.UTC(2022, 0, 1) } = {}) {
     const sig = voteSig(c).map(x => x ? 1 : both ? -1 : 0), end = c.length - 1;
     let cut = c.findIndex(k => k.t >= split);
     if (cut < from + 500) cut = (from + end) >> 1; // 기간이 짧으면 반으로
-    const o = { L, fee, fund: yearFund / barsPerYear, recv: yearRecv / barsPerYear };
+    const o = { L, fee, rates, fund: yearFund / barsPerYear, recv: yearRecv / barsPerYear };
     return { all: futRun(c, sig, from, end, o), front: futRun(c, sig, from, cut, o), back: futRun(c, sig, cut, end, o), from: c[from].t, cut: c[cut].t, now: sig[end] };
   }
 
@@ -1296,6 +1296,28 @@ const sign = v => (v > 0 ? '+' : '') + v;
 
 /* ---------- 추세 신호 (일봉·현물) ---------- */
 let trendBusy = false;
+// 실제 펀딩비(하루 합)를 일봉에 맞춤. 선물 상장 전(2019년 이전)은 연 11%로 채움. 선물 데이터가 막힌 곳에선 null
+async function fundRates(sym, c) {
+  const rates = c.map(() => 0), seen = c.map(() => false);
+  let start = c[0].t, n = 0;
+  try {
+    for (let page = 0; page < 30; page++) {
+      const b = await getJSON(`https://fapi.binance.com/fapi/v1/fundingRate?symbol=${sym}&startTime=${start}&limit=1000`);
+      if (!Array.isArray(b) || !b.length) break;
+      for (const x of b) {
+        const i = Math.floor((+x.fundingTime - 1000 - c[0].t) / 864e5); // 다음 날 0시 정산은 그날 몫
+        if (i >= 0 && i < c.length) { rates[i] += +x.fundingRate; seen[i] = true; n++; }
+      }
+      if (b.length < 1000) break;
+      start = +b[b.length - 1].fundingTime + 60000;
+    }
+  } catch { return null; }
+  if (!n) return null;
+  const first = seen.indexOf(true), last = seen.lastIndexOf(true);
+  if (last < c.length - 5) return null; // 중간에 끊긴 기록은 쓰지 않음
+  for (let i = 0; i < first; i++) rates[i] = 0.11 / 365;
+  return { rates, since: c[first].t };
+}
 async function loadTrend() {
   if (trendBusy) return; trendBusy = true;
   const demo = S.demo;
@@ -1309,6 +1331,8 @@ async function loadTrend() {
       g.perf = Engine.trendTest(c, { shifts: 0 });
       g.fut = [1, 2, 3].map(L => Engine.futTest(c, { L, both: true }));
       g.mild = [1, 2, 3].map(L => Engine.futTest(c, { L, both: true, ...MILD }));
+      const fr = demo ? null : await fundRates(sym, c);
+      if (fr) g.real = { since: fr.since, res: [1, 2, 3].map(L => Engine.futTest(c, { L, both: true, rates: fr.rates })) };
       S.td[sym] = c; S.trend[sym] = g;
       if (!demo) {
         const seen = store.get('trendSeen', {});
@@ -1323,7 +1347,7 @@ async function loadTrend() {
 }
 // 일봉의 t는 시작 시각(09시). 판정은 하루 뒤 09시 마감 때
 const day = t => new Date(t + 864e5).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul', year: '2-digit', month: 'numeric', day: 'numeric' });
-const WARN = [$('warnBox').innerHTML, '<b>선물은 알고 써</b><br>· <b>검증 불합격</b>: 현물 규칙보다 덜 벌고 더 크게 빠졌음<br>· 청산되면 그 돈은 0원<br>· 펀딩비는 연 30% 낸다고 빡세게 계산 (숏이 받는 건 0)<br>· 신호는 9시 가격으로만 바뀜 → 그 전에 청산될 수 있음'];
+const WARN = [$('warnBox').innerHTML, '<b>선물은 알고 써</b><br>· <b>검증 불합격</b>: 이더는 1배도 최대 -80~90%대<br>· 현물보다 더 벌지는 펀딩비에 따라 갈림<br>· 청산되면 그 돈은 0원<br>· 신호는 9시 가격으로만 바뀜 → 그 전에 청산될 수 있음'];
 function renderFut(g, price) {
   const L = S.opt.lev, side = g.on ? 1 : -1, liq = side > 0 ? price * (1 - 1 / L + 0.005) : price * (1 + 1 / L - 0.005);
   const never = side > 0 && L === 1, early = !never && (side > 0 ? liq >= g.flip : liq <= g.flip);
@@ -1343,9 +1367,11 @@ function renderFut(g, price) {
   const row = (n, m, b, d) => `<tr><td>${n}</td><td class="r">${money(m)}</td><td class="r">${money(b)}</td><td class="r">-${Math.round(d * 100)}%</td></tr>`;
   $('trendHist').innerHTML = `<h2>과거 성적 · 100만원 · 2018.3~지금</h2><table><tr><td></td><td class="r sub">전체</td><td class="r sub">2022~</td><td class="r sub">최대 하락</td></tr>
     ${g.fut.map((r, i) => row(`선물 ${i + 1}배`, r.all.mult, r.back.mult, r.all.mdd)).join('')}${row('<b>현물</b>', v.all.mult, v.back.mult, v.all.mdd)}</table>
+    <div class="sub" style="margin-top:8px"><b>실제 펀딩비 기록</b>으로 계산하면</div>
+    ${g.real ? `<table>${g.real.res.map((r, i) => row(`선물 ${i + 1}배`, r.all.mult, r.back.mult, r.all.mdd)).join('')}</table><div class="sub">${day(g.real.since)}부터 바이낸스 실제 값 (그 전은 연 11%)</div>` : '<div class="sub">이 기기에선 선물 데이터를 못 받아서 계산 못 함</div>'}
     <div class="sub" style="margin-top:8px">펀딩비를 보통 수준(연 11%, 숏은 받음)으로 잡으면</div>
     <table>${g.mild.map((r, i) => row(`선물 ${i + 1}배`, r.all.mult, r.back.mult, r.all.mdd)).join('')}</table>
-    <div class="sub">선물 = 롱+숏. 배율을 올릴수록 남는 돈이 줄었어.</div>`;
+    <div class="sub">선물 = 롱+숏. 맨 위 표는 연 30%(빡센 가정). 배율을 올릴수록 최대 하락이 커짐.</div>`;
 }
 function renderTrend() {
   const g = S.trend[S.sym];
