@@ -830,11 +830,11 @@ const Engine = (() => {
     return { mult: eq, mdd, liq, trades, win, avgWin: win ? sw / win : 0, avgLoss: trades > win ? sl / (trades - win) : 0 };
   }
   // both: 신호 없을 때 현금 대신 숏
-  function futTest(c, { L = 1, both = false, fee = 0.0005, yearFund = 0.3, barsPerYear = 365, from = 200, split = Date.UTC(2022, 0, 1) } = {}) {
+  function futTest(c, { L = 1, both = false, fee = 0.0005, yearFund = 0.3, yearRecv = 0, barsPerYear = 365, from = 200, split = Date.UTC(2022, 0, 1) } = {}) {
     const sig = voteSig(c).map(x => x ? 1 : both ? -1 : 0), end = c.length - 1;
     let cut = c.findIndex(k => k.t >= split);
     if (cut < from + 500) cut = (from + end) >> 1; // 기간이 짧으면 반으로
-    const o = { L, fee, fund: yearFund / barsPerYear };
+    const o = { L, fee, fund: yearFund / barsPerYear, recv: yearRecv / barsPerYear };
     return { all: futRun(c, sig, from, end, o), front: futRun(c, sig, from, cut, o), back: futRun(c, sig, cut, end, o), from: c[from].t, cut: c[cut].t, now: sig[end] };
   }
 
@@ -1308,6 +1308,7 @@ async function loadTrend() {
       const g = Engine.trendSignal(c);
       g.perf = Engine.trendTest(c, { shifts: 0 });
       g.fut = [1, 2, 3].map(L => Engine.futTest(c, { L, both: true }));
+      g.mild = [1, 2, 3].map(L => Engine.futTest(c, { L, both: true, ...MILD }));
       S.td[sym] = c; S.trend[sym] = g;
       if (!demo) {
         const seen = store.get('trendSeen', {});
@@ -1342,6 +1343,8 @@ function renderFut(g, price) {
   const row = (n, m, b, d) => `<tr><td>${n}</td><td class="r">${money(m)}</td><td class="r">${money(b)}</td><td class="r">-${Math.round(d * 100)}%</td></tr>`;
   $('trendHist').innerHTML = `<h2>과거 성적 · 100만원 · 2018.3~지금</h2><table><tr><td></td><td class="r sub">전체</td><td class="r sub">2022~</td><td class="r sub">최대 하락</td></tr>
     ${g.fut.map((r, i) => row(`선물 ${i + 1}배`, r.all.mult, r.back.mult, r.all.mdd)).join('')}${row('<b>현물</b>', v.all.mult, v.back.mult, v.all.mdd)}</table>
+    <div class="sub" style="margin-top:8px">펀딩비를 보통 수준(연 11%, 숏은 받음)으로 잡으면</div>
+    <table>${g.mild.map((r, i) => row(`선물 ${i + 1}배`, r.all.mult, r.back.mult, r.all.mdd)).join('')}</table>
     <div class="sub">선물 = 롱+숏. 배율을 올릴수록 남는 돈이 줄었어.</div>`;
 }
 function renderTrend() {
@@ -1736,16 +1739,17 @@ function tpTables(all) {
 const TREND = [['hold', '그냥 들고 있기', '비교용'], ['vote', '★ 이평선 3개', '20·50·100일 중 2개 위면 보유'], ['ma50', '50일선', ''], ['ma100', '100일선', ''], ['ma200', '200일선', ''], ['brk', '돌파', '20일 고점 돌파 매수 · 10일 저점 이탈 매도']];
 const FUT = [];
 for (const both of [false, true]) for (const L of [1, 2, 3, 10]) FUT.push({ L, both, name: `${both ? '롱+숏' : '롱만'} ${L}배` });
+const MILD = { yearFund: 0.11, yearRecv: 0.11 }; // 바이낸스 기본 수준(8시간 0.01%) ≈ 연 11%
 const SCALP = [['4h', '4시간봉', 6 * 3600, 6 * 365], ['1h', '1시간봉', 24 * 3600, 24 * 365], ['15m', '15분봉 (3년)', 96 * 1095, 96 * 365]];
 $('runFut').onclick = async () => {
   if (S.demo) return toast('데모 데이터에서는 안 돼');
   const btn = $('runFut'), stat = t => $('futStat').textContent = t;
   btn.disabled = true; $('fut').textContent = '';
   try {
-    const day = {}, spot = {};
+    const day = {}, mild = {}, spot = {};
     for (const sym of SYMS) {
       const c = await history(sym, '1d', 3600, n => stat(`${short(sym)} 일봉 ${n}봉`), true);
-      day[sym] = FUT.map(f => Engine.futTest(c, f)); spot[sym] = Engine.trendTest(c, { shifts: 0 }).rows.vote;
+      day[sym] = FUT.map(f => Engine.futTest(c, f)); mild[sym] = FUT.map(f => Engine.futTest(c, { ...f, ...MILD })); spot[sym] = Engine.trendTest(c, { shifts: 0 }).rows.vote;
     }
     const money = m => m <= 0 ? '0원' : m < 0.01 ? '1만 미만' : `${Math.round(m * 100).toLocaleString()}만`;
     const cell = r => `<td class="r"><b>${money(r.all.mult)}</b><div class="sub">낙폭 -${Math.round(r.all.mdd * 100)}%</div><div class="sub">앞 ${money(r.front.mult)}</div><div class="sub">뒤 ${money(r.back.mult)}</div><div class="${r.all.liq ? 'dn' : 'sub'}" style="font-size:12px">청산 ${r.all.liq}번</div></td>`;
@@ -1754,7 +1758,8 @@ $('runFut').onclick = async () => {
     const table = () => `<table><tr><td class="sub">일봉</td><td class="r sub">BTC</td><td class="r sub">ETH</td></tr>${FUT.map((f, i) => `<tr><td>${f.name}<div class="sub">${check(i, true) ? '✅ 합격' : '❌'}</div></td>${cell(day.BTCUSDT[i])}${cell(day.ETHUSDT[i])}</tr>`).join('')}</table>`;
     const head = `<div class="sub">100만원 시작 · 2018.3~지금 · 앞 = ~2021, 뒤 = 2022~ · 비교(현물 추세 2022~): BTC ${money(spot.BTCUSDT.back.mult)}, ETH ${money(spot.ETHUSDT.back.mult)}</div>`;
     const verdict = `<div class="warn"><b>일봉 선물 합격: ${passed.length ? passed.join(', ') : '없음'}</b><br>조건: 4칸 모두 이익 · 청산 0 · 낙폭 -70% 이내 · 2022~ 현물보다 많이</div>`;
-    $('fut').innerHTML = head + table() + verdict;
+    const mildBox = `<div class="sub" style="margin-top:10px"><b>참고: 펀딩비 연 11% (롱이 내고 숏이 받음)</b> · 전체 / 2022~ / 최대 하락</div><table>${FUT.map((f, i) => f.L > 3 ? '' : `<tr><td>${f.name}</td>${SYMS.map(s => { const r = mild[s][i]; return `<td class="r">${short(s)} ${money(r.all.mult)}<div class="sub">${money(r.back.mult)} · -${Math.round(r.all.mdd * 100)}%</div></td>`; }).join('')}</tr>`).join('')}</table>`;
+    $('fut').innerHTML = head + table() + verdict + mildBox;
     // 단타: 같은 규칙을 짧은 봉에 (1배)
     const rows = [];
     for (const [tf, label, bars, perYear] of SCALP) {
@@ -1769,7 +1774,7 @@ $('runFut').onclick = async () => {
         const td = s => { const { net, gross } = res[s][k]; return `<td class="r"><b>${money(net.all.mult)}</b><div class="sub">앞 ${money(net.front.mult)}</div><div class="sub">뒤 ${money(net.back.mult)}</div><div class="sub">낙폭 -${Math.round(net.all.mdd * 100)}%</div><div class="sub">매매 ${net.all.trades.toLocaleString()}번</div><div class="sub">수수료·펀딩 0이면 ${money(gross.all.mult)}</div></td>`; };
         rows.push(`<tr><td>${label}<div class="sub">${k ? '롱+숏' : '롱만'} 1배</div><div class="sub">${ok ? '✅ 합격' : '❌'}</div></td>${td('BTCUSDT')}${td('ETHUSDT')}</tr>`);
       });
-      $('fut').innerHTML = head + table() + verdict + `<table style="margin-top:10px"><tr><td class="sub">단타</td><td class="r sub">BTC</td><td class="r sub">ETH</td></tr>${rows.join('')}</table>`;
+      $('fut').innerHTML = head + table() + verdict + mildBox + `<table style="margin-top:10px"><tr><td class="sub">단타</td><td class="r sub">BTC</td><td class="r sub">ETH</td></tr>${rows.join('')}</table>`;
     }
     stat('검증 끝 ✅');
   } catch (e) { stat('중간에 실패: ' + e.message + ' → 다시 눌러줘'); }
