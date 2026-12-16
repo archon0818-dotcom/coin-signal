@@ -102,6 +102,8 @@ summary .sub{font-weight:400}
       <button id="runFut">선물 검증 실행</button><div class="sub" id="futStat"></div><div id="fut"></div></div>
     <div class="card"><h2>추세 따라가기 검증 (일봉 · 현물)</h2><div class="sub">2018년부터 BTC·ETH. 추세 위면 들고, 아래면 현금. 사고팔 때마다 0.1% 뺌. 통과 기준은 미리 정해둠.</div>
       <button id="runTrend">추세 검증 실행</button><div class="sub" id="trendStat"></div><div id="trend"></div></div>
+    <div class="card"><h2>익절·손절을 넣으면? (추세 신호)</h2><div class="sub">같은 추세 규칙에 중간 익절·손절을 추가. 넣으려면 BTC·ETH 둘 다, 전체와 2022~ 둘 다 "없음"보다 더 벌어야 함.</div>
+      <button id="runExit">익절·손절 검증 실행</button><div class="sub" id="exitStat"></div><div id="exit"></div></div>
     <div class="card"><h2>백테스트 (현재 종목·시간봉, 최근 1500봉)</h2>
       <button id="runBT">실행</button>
       <div id="bt" style="margin-top:8px"></div>
@@ -786,6 +788,32 @@ const Engine = (() => {
     return { rows, days: ret.length, cut, from: c[from].t, to: c[c.length - 1].t };
   }
 
+  // ---- 추세 규칙에 익절·장중 손절을 넣으면 나아지나. 닿으면 팔고 다음 새 신호까지 쉼 ----
+  function exitTest(c, { fee = 0.001, from = 200, split = Date.UTC(2022, 0, 1) } = {}) {
+    const pos = trendPos(c).vote, last = c.length - 1;
+    let cut = from; while (cut < last && c[cut + 1].t < split) cut++;
+    const run = (a, b, { tp, sl, frac = 1 }) => {
+      let cash = 1, qty = 0, entry = 0, armed = true, took = false, peak = 1, mdd = 0, sells = 0;
+      const sell = (q, price) => { cash += q * price * (1 - fee); qty -= q; if (qty < 1e-12) { qty = 0; sells++; } };
+      for (let i = a; i < b; i++) {
+        // i일 종가: 신호 확인
+        if (!pos[i]) { if (qty) sell(qty, c[i].c); armed = true; }
+        else if (armed) { entry = c[i].c; qty = cash * (1 - fee) / entry; cash = 0; armed = false; took = false; }
+        // i+1일 장중
+        const k = c[i + 1];
+        if (qty && sl && k.l <= entry * (1 - sl)) sell(qty, Math.min(k.o, entry * (1 - sl)));
+        else if (qty && tp && !took && k.h >= entry * (1 + tp)) { took = true; sell(qty * frac, Math.max(k.o, entry * (1 + tp))); }
+        const eq = cash + qty * k.c;
+        if (eq > peak) peak = eq; else if (1 - eq / peak > mdd) mdd = 1 - eq / peak;
+      }
+      return { mult: cash + qty * c[b].c, mdd, sells };
+    };
+    const variants = [['none', {}], ['tp10', { tp: .1 }], ['tp20', { tp: .2 }], ['tp50', { tp: .5 }], ['half20', { tp: .2, frac: .5 }], ['sl5', { sl: .05 }], ['sl10', { sl: .1 }]];
+    const rows = {};
+    for (const [name, v] of variants) rows[name] = { all: run(from, last, v), back: run(cut, last, v) };
+    return { rows, from: c[from].t, to: c[last].t };
+  }
+
   // 지금 추세 신호. 검증의 ★ 규칙(20·50·100일 중 2개 이상 위)과 같은 계산
   function trendSignal(c, fee = 0.001, from = 200) {
     const pos = trendPos(c).vote, n = c.length;
@@ -1025,7 +1053,7 @@ const Engine = (() => {
     return { p: prob(norm(feat(c.length - 1))), acc, base, n, H, valid: acc - base >= Math.max(0.03, se), need: Math.max(0.03, se) };
   }
 
-  return { analyze, backtest, mtf, trendPos, trendTest, trendSignal, voteSig, futRun, futTest, fcPrep, forecastAt, forecast, forecastTest, ml, pivots, structure, fvgs, orderBlocks, smt, liqMap, avgRange, stats };
+  return { analyze, backtest, mtf, trendPos, trendTest, exitTest, trendSignal, voteSig, futRun, futTest, fcPrep, forecastAt, forecast, forecastTest, ml, pivots, structure, fvgs, orderBlocks, smt, liqMap, avgRange, stats };
 })();
 
 </script>
@@ -1453,7 +1481,7 @@ async function loadTrend() {
       S.td[sym] = c; S.trend[sym] = g;
       if (!demo) {
         const seen = store.get('trendSeen', {});
-        if (S.opt.on && seen[sym] !== undefined && seen[sym] !== g.on) fire(`[${short(sym)} 추세] ${S.opt.fut ? (g.on ? '🟢 롱 신호' : '🔴 숏 신호 (선물은 검증 불합격)') : g.on ? '🟢 사기 신호' : '⚪ 팔기 신호'} · ${day(g.since)} 오전 9시 가격 ${fmt(g.sinceP)}`);
+        if (S.opt.on && seen[sym] !== undefined && seen[sym] !== g.on) fire(`[${short(sym)} 추세] ${S.opt.fut ? (g.on ? '🟢 롱 신호' : '🔴 숏 신호 (선물은 검증 불합격)') : g.on ? '🟢 사기 신호' : '⚪ 팔기 신호'} · ${day(g.since)} 오전 9시 가격 ${fmt(g.sinceP)} · ${g.on ? '팔기' : '사기'} 기준: 9시 가격 ${fmt(g.flip)} ${g.on ? '아래' : '위'}`);
         seen[sym] = g.on; store.set('trendSeen', seen);
       }
       renderHead(); renderTrend();
@@ -1973,6 +2001,26 @@ $('runTrend').onclick = async () => {
       <div class="warn"><b>★ 판정: ${pass ? '통과 ✅' : '불합격 ❌'}</b><br>${names.map((t, i) => `${chk[i] ? '✔' : '✘'} ${t}`).join('<br>')}<br>지금 ★ 상태: BTC ${res.BTCUSDT.rows.vote.now ? '보유' : '현금'} · ETH ${res.ETHUSDT.rows.vote.now ? '보유' : '현금'}</div>`;
     stat('검증 끝 ✅');
   } catch (e) { stat('중간에 실패: ' + e.message + ' → 다시 눌러줘'); }
+  btn.disabled = false;
+};
+$('runExit').onclick = async () => {
+  if (S.demo) return toast('데모 데이터에서는 안 돼');
+  const btn = $('runExit'), stat = t => $('exitStat').textContent = t;
+  btn.disabled = true; $('exit').textContent = '';
+  try {
+    const res = {};
+    for (const sym of SYMS) {
+      const c = S.hist[sym + '1d'] || (S.hist[sym + '1d'] = await history(sym, '1d', 3600, n => stat(`${short(sym)} 일봉 받는 중… ${n}봉`), true));
+      stat(`${short(sym)} 계산 중…`); res[sym] = Engine.exitTest(c);
+    }
+    const money = m => `${Math.round(m * 100).toLocaleString()}만`;
+    const names = { none: '없음 (지금)', tp10: '+10% 익절', tp20: '+20% 익절', tp50: '+50% 익절', half20: '+20% 절반 익절', sl5: '-5% 손절', sl10: '-10% 손절' };
+    const cell = x => `<td class="r"><b>${money(x.all.mult)}</b><div class="sub">2022~ ${money(x.back.mult)}</div><div class="sub">낙폭 -${Math.round(x.all.mdd * 100)}%</div></td>`;
+    const ok = k => SYMS.every(s => { const r = res[s].rows; return r[k].all.mult > r.none.all.mult && r[k].back.mult > r.none.back.mult; });
+    $('exit').innerHTML = `<div class="sub">100만원 넣었다면</div><table><tr><td class="sub">방식</td><td class="r sub">BTC</td><td class="r sub">ETH</td></tr>${Object.entries(names).map(([k, n]) => `<tr><td>${k === 'none' ? '' : ok(k) ? '✅ ' : '❌ '}${n}</td>${cell(res.BTCUSDT.rows[k])}${cell(res.ETHUSDT.rows[k])}</tr>`).join('')}</table>
+      <div class="warn">합격: ${Object.keys(names).filter(k => k !== 'none' && ok(k)).map(k => names[k]).join(', ') || '없음 → 익절·손절 따로 안 넣는 게 나음'}</div>`;
+    stat('검증 끝 ✅');
+  } catch (err) { stat('중간에 실패: ' + err.message + ' → 다시 눌러줘'); }
   btn.disabled = false;
 };
 $('runMtf').onclick = async () => {
