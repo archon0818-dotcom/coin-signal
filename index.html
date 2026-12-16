@@ -102,6 +102,8 @@ summary .sub{font-weight:400}
       <button id="runFut">선물 검증 실행</button><div class="sub" id="futStat"></div><div id="fut"></div></div>
     <div class="card"><h2>추세 따라가기 검증 (일봉 · 현물)</h2><div class="sub">2018년부터 BTC·ETH. 추세 위면 들고, 아래면 현금. 사고팔 때마다 0.1% 뺌. 통과 기준은 미리 정해둠.</div>
       <button id="runTrend">추세 검증 실행</button><div class="sub" id="trendStat"></div><div id="trend"></div></div>
+    <div class="card"><h2>나눠 담기 · 적게 사기 검증</h2><div class="sub">지금 방식(BTC·ETH 반반) vs 2018년 상반기 코인에 나눠 담기 vs 출렁일 때 적게 사기. 통과 = ~2021, 2022~ 둘 다 수익이 플러스이고, 덜 빠지고, 빠진 폭 대비 수익이 더 좋음.</div>
+      <button id="runPort">나눠 담기 검증 실행</button><div class="sub" id="portStat"></div><div id="port"></div></div>
     <div class="card"><h2>익절·손절을 넣으면? (추세 신호)</h2><div class="sub">같은 추세 규칙에 중간 익절·손절을 추가. 넣으려면 BTC·ETH 둘 다, 전체와 2022~ 둘 다 "없음"보다 더 벌어야 함.</div>
       <button id="runExit">익절·손절 검증 실행</button><div class="sub" id="exitStat"></div><div id="exit"></div></div>
     <div class="card"><h2>백테스트 (현재 종목·시간봉, 최근 1500봉)</h2>
@@ -814,6 +816,81 @@ const Engine = (() => {
     return { rows, from: c[from].t, to: c[last].t };
   }
 
+  // ---- 여러 코인에 나눠 담기 · 출렁임에 맞춰 적게 사기 ----
+  // data = { 종목: 일봉[] }. 매일 9시 마감: 꺼진 건 팔고, 새로 켜진 건 (전체 자산 ÷ 코인 수 × 비중)만큼 삼.
+  // 비중 = volT ? min(1, volT ÷ 최근 30일 연환산 변동성) : 1. 비중은 살 때 한 번만 정함.
+  function port(data, { from = 0, to = Infinity, volT = 0, fee = 0.001, initial = true } = {}) {
+    const syms = Object.keys(data), N = syms.length, info = {}, days = new Set();
+    for (const s of syms) {
+      const c = data[s], pos = trendPos(c).vote, m = new Map();
+      for (let i = 0; i < c.length; i++) {
+        const on = i >= 100 && !!pos[i];
+        let w = 1;
+        if (volT && i >= 30) {
+          let q = 0; for (let k = i - 29; k <= i; k++) q += Math.log(c[k].c / c[k - 1].c) ** 2;
+          w = Math.min(1, volT / (Math.sqrt(q / 30 * 365) || 1e-9));
+        }
+        m.set(c[i].t, { c: c[i].c, on, fresh: on && !(i - 1 >= 100 && pos[i - 1]), w });
+        if (c[i].t >= from && c[i].t < to) days.add(c[i].t);
+      }
+      info[s] = { m, endT: c.length ? c[c.length - 1].t : 0 };
+    }
+    const T = [...days].sort((a, b) => a - b), hold = {}, last = {}, trades = [];
+    let cash = 1, peak = 1, mdd = 0, first = true;
+    const equity = () => Object.entries(hold).reduce((a, [s, h]) => a + h.qty * last[s], cash);
+    for (const t of T) {
+      for (const s of syms) { // 팔기 (상장폐지로 자료가 끝나면 마지막 가격에)
+        const d = info[s].m.get(t); if (d) last[s] = d.c;
+        const h = hold[s];
+        if (h && (d ? !d.on : t > info[s].endT)) {
+          const got = h.qty * last[s] * (1 - fee); cash += got;
+          trades.push({ s, inT: h.inT, inP: h.inP, outT: t, outP: last[s], cost: h.cost, ret: got / h.cost - 1 }); delete hold[s];
+        }
+      }
+      const total = equity();
+      for (const s of syms) { // 사기
+        const d = info[s].m.get(t);
+        if (!d || !d.on || hold[s] || !(d.fresh || (first && initial))) continue;
+        const amt = Math.min(cash, total / N * d.w);
+        if (amt <= 1e-9) continue;
+        hold[s] = { qty: amt * (1 - fee) / d.c, cost: amt, inT: t, inP: d.c, w: d.w }; cash -= amt;
+      }
+      first = false;
+      const eq = equity();
+      if (eq > peak) peak = eq; else if (1 - eq / peak > mdd) mdd = 1 - eq / peak;
+    }
+    const mult = equity(), years = Math.max(T.length, 1) / 365;
+    for (const [s, h] of Object.entries(hold)) h.now = h.qty * last[s];
+    return { mult, mdd, cagr: Math.pow(mult, 1 / years) - 1, days: T.length, hold, trades, cash, from: T[0], to: T[T.length - 1] };
+  }
+  // 그냥 들기 (첫날에 똑같이 나눠 사서 계속 보유)
+  function holdMany(data, { from = 0, to = Infinity } = {}) {
+    const list = Object.values(data).map(c => c.filter(k => k.t >= from && k.t < to)).filter(c => c.length);
+    const days = [...new Set(list.flatMap(c => c.map(k => k.t)))].sort((a, b) => a - b);
+    const maps = list.map(c => new Map(c.map(k => [k.t, k.c]))), base = list.map(c => c[0].c), last = base.slice();
+    let peak = 1, mdd = 0, eq = 1;
+    for (const t of days) {
+      maps.forEach((m, i) => { if (m.has(t)) last[i] = m.get(t); });
+      eq = last.reduce((a, p, i) => a + p / base[i], 0) / list.length;
+      if (eq > peak) peak = eq; else if (1 - eq / peak > mdd) mdd = 1 - eq / peak;
+    }
+    return { mult: eq, mdd, cagr: Math.pow(eq, 365 / Math.max(days.length, 1)) - 1 };
+  }
+  // 채택 판정: 두 기간 모두 지금 방식(BTC·ETH)보다 덜 빠지고, 빠진 폭 대비 수익도 더 좋아야 함
+  function portTest(coins, { start = Date.UTC(2018, 9, 15), split = Date.UTC(2022, 0, 1), volT = 0.5 } = {}) {
+    const two = { BTCUSDT: coins.BTCUSDT, ETHUSDT: coins.ETHUSDT };
+    const V = { now: [two, 0], vol: [two, volT], many: [coins, 0], manyvol: [coins, volT] };
+    const periods = { all: { from: start }, front: { from: start, to: split }, back: { from: split } };
+    const pick = r => ({ mult: r.mult, mdd: r.mdd, cagr: r.cagr, trades: r.trades.length });
+    const rows = {};
+    for (const [k, [d, v]] of Object.entries(V)) rows[k] = Object.fromEntries(Object.entries(periods).map(([p, o]) => [p, pick(port(d, { ...o, volT: v }))]));
+    const holds = { two: {}, many: {} };
+    for (const [p, o] of Object.entries(periods)) { holds.two[p] = holdMany(two, o); holds.many[p] = holdMany(coins, o); }
+    const ok = k => ['front', 'back'].every(p => rows[k][p].cagr > 0 && rows[k][p].mdd < rows.now[p].mdd && rows[k][p].cagr / rows[k][p].mdd > rows.now[p].cagr / rows.now[p].mdd);
+    const passed = ['vol', 'many', 'manyvol'].filter(ok); // 앞에 있을수록 간단한 방식
+    return { rows, holds, passed, best: passed[0] || 'now', coins: Object.keys(coins) };
+  }
+
   // 지금 추세 신호. 검증의 ★ 규칙(20·50·100일 중 2개 이상 위)과 같은 계산
   function trendSignal(c, fee = 0.001, from = 200) {
     const pos = trendPos(c).vote, n = c.length;
@@ -1053,7 +1130,7 @@ const Engine = (() => {
     return { p: prob(norm(feat(c.length - 1))), acc, base, n, H, valid: acc - base >= Math.max(0.03, se), need: Math.max(0.03, se) };
   }
 
-  return { analyze, backtest, mtf, trendPos, trendTest, exitTest, trendSignal, voteSig, futRun, futTest, fcPrep, forecastAt, forecast, forecastTest, ml, pivots, structure, fvgs, orderBlocks, smt, liqMap, avgRange, stats };
+  return { analyze, backtest, mtf, trendPos, trendTest, exitTest, port, holdMany, portTest, trendSignal, voteSig, futRun, futTest, fcPrep, forecastAt, forecast, forecastTest, ml, pivots, structure, fvgs, orderBlocks, smt, liqMap, avgRange, stats };
 })();
 
 </script>
@@ -2001,6 +2078,37 @@ $('runTrend').onclick = async () => {
       <div class="warn"><b>★ 판정: ${pass ? '통과 ✅' : '불합격 ❌'}</b><br>${names.map((t, i) => `${chk[i] ? '✔' : '✘'} ${t}`).join('<br>')}<br>지금 ★ 상태: BTC ${res.BTCUSDT.rows.vote.now ? '보유' : '현금'} · ETH ${res.ETHUSDT.rows.vote.now ? '보유' : '현금'}</div>`;
     stat('검증 끝 ✅');
   } catch (e) { stat('중간에 실패: ' + e.message + ' → 다시 눌러줘'); }
+  btn.disabled = false;
+};
+// 2018년 상반기에 바이낸스에 있던 코인 (지금 잘나가는 걸 골라 넣지 않기 위해)
+const BASKET = ['BTC', 'ETH', 'BNB', 'NEO', 'LTC', 'QTUM', 'ADA', 'XRP', 'EOS', 'IOTA', 'XLM', 'ONT', 'TRX', 'ETC', 'ICX', 'NULS', 'VET'].map(x => x + 'USDT');
+async function basketData(note) {
+  const data = {}, miss = [];
+  for (const sym of BASKET) {
+    try {
+      const c = S.hist[sym + '1d'] || (S.hist[sym + '1d'] = await history(sym, '1d', 3600, n => note(`${short(sym)} 일봉 받는 중… ${n}봉`), true));
+      if (c.length && c[0].t < Date.UTC(2018, 6, 1)) data[sym] = c;
+    } catch { miss.push(short(sym)); }
+  }
+  return { data, miss };
+}
+const PORT_NAMES = { now: '지금 (BTC·ETH)', vol: 'BTC·ETH + 적게 사기', many: '여러 코인', manyvol: '여러 코인 + 적게 사기' };
+$('runPort').onclick = async () => {
+  if (S.demo) return toast('데모 데이터에서는 안 돼');
+  const btn = $('runPort'), stat = t => $('portStat').textContent = t;
+  btn.disabled = true; $('port').textContent = '';
+  try {
+    const { data, miss } = await basketData(stat);
+    if (!data.BTCUSDT || !data.ETHUSDT) throw new Error('BTC·ETH 일봉을 못 받음');
+    stat('계산 중…'); await new Promise(r => setTimeout(r, 30));
+    const R = Engine.portTest(data);
+    const money = m => `${Math.round(m * 100).toLocaleString()}만`;
+    const line = (name, r, mark = '') => `<tr><td>${mark}${name}</td><td class="r"><b>${money(r.all.mult)}</b><div class="sub">낙폭 -${Math.round(r.all.mdd * 100)}%</div></td><td class="r">${money(r.front.mult)}<div class="sub">-${Math.round(r.front.mdd * 100)}%</div></td><td class="r">${money(r.back.mult)}<div class="sub">-${Math.round(r.back.mdd * 100)}%</div></td></tr>`;
+    $('port').innerHTML = `<div class="sub">100만원 넣었다면 · 2018.10~지금 · 코인 ${R.coins.length}개: ${R.coins.map(short).join(' ')}${miss.length ? ' · 못 받음: ' + miss.join(' ') : ''}</div>
+      <table><tr><td class="sub">방식</td><td class="r sub">전체</td><td class="r sub">~2021</td><td class="r sub">2022~</td></tr>${Object.entries(PORT_NAMES).map(([k, n]) => line(n, R.rows[k], k === 'now' ? '' : R.passed.includes(k) ? '✅ ' : '❌ ')).join('')}${line('참고: BTC·ETH 그냥 들기', R.holds.two)}${line('참고: 여러 코인 그냥 들기', R.holds.many)}</table>
+      <div class="warn">채택: ${PORT_NAMES[R.best]}${R.passed.length ? ' · 통과: ' + R.passed.map(k => PORT_NAMES[k]).join(', ') : ' (다른 방식은 기준 미달)'}</div>`;
+    stat('검증 끝 ✅');
+  } catch (err) { stat('중간에 실패: ' + err.message + ' → 다시 눌러줘'); }
   btn.disabled = false;
 };
 $('runExit').onclick = async () => {
