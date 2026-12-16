@@ -49,16 +49,31 @@ summary .sub{font-weight:400}
   <div class="sub" id="status">연결 중…</div>
 </header>
 <main>
-  <section class="tab show" id="t-sig">
+  <section class="tab" id="t-sig">
     <div class="row"><button data-fut="0">현물</button><button data-fut="1">선물</button></div>
     <div class="card" id="trendSig"><span class="sub">일봉 받는 중…</span></div>
     <div class="card warn" id="warnBox" style="font-size:13px"><b>알고 써</b><br>· 현물만. 선물·레버리지로 하면 이 검증은 해당 없음<br>· 중간에 반토막 넘게 빠진 적 있음<br>· 과거에 됐다고 앞으로 된다는 보장 없음<br>· 바이낸스 달러 가격 기준 → 원화 거래소는 환율·김프만큼 다를 수 있음</div>
     <div class="card" id="trendHist"></div>
-    <div class="card"><h2>알림 기록</h2><div id="log" class="sub">아직 없음</div></div>
-    <details id="old"><summary>차트 참고용 (예전 단타 분석)<div class="sub">검증에서 동전던지기~손해였어. 매매 신호 아님.</div></summary>
+    
+    <h2 style="margin:14px 0 6px">단타 대기 자리 (참고 · 검증에서 손해)</h2>
     <div class="card" id="summary"><span class="sub">데이터를 불러오는 중…</span></div>
     <div id="plans"></div>
+    <details id="old"><summary>근거 점수판<div class="sub">점수는 근거 개수일 뿐 확률이 아님</div></summary>
     <div class="card"><h2>근거 점수판</h2><table id="score"></table><div class="sub" id="rule"></div></div>
+    </details>
+  </section>
+
+  <section class="tab show" id="t-chart">
+    <div class="card" id="fcCard"><span class="sub">불러오는 중…</span></div>
+    <div id="layers" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px"></div>
+    <div class="row" id="ranges"></div>
+    <div class="card" style="padding:4px"><canvas id="cv"></canvas></div>
+    <div class="sub">민트 점선 = 예상 종가, 옅은 부채꼴 = 80% 범위 · 초록/빨강 상자 = 오더블록(OB) · 노랑 상자 = FVG · 롱/숏 대기 = 진입대<br>대기 자리·OB·FVG는 참고용 (검증: 동전던지기~손해)</div>
+    <details id="more"><summary>지표 더 켜기</summary><div id="layers2" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px"></div>
+      <div class="sub">보라 막대 = 청산 추정(내 계산) · 파란 막대 = 매물대 · 이평선: 노랑 20 · 보라 60 · 청록 120 · 사선: 추세선·채널·빗각</div></details>
+  </section>
+
+  <section class="tab" id="t-map">
     <div class="card"><h2>청산 · 펀딩</h2><table id="liqbox"></table><a class="cg" target="_blank" rel="noopener">코인글래스 히트맵(단무지) 열기</a></div>
     <div class="card"><h2>미국 현물 ETF 순유입 (백만 달러, 유출은 −)</h2>
       <div class="sub" id="etfNote">자동 값 확인 중…</div>
@@ -69,19 +84,6 @@ summary .sub{font-weight:400}
       <div class="row"><button id="etfSave">저장·반영</button><button id="etfAuto">API 키로 불러오기</button></div>
       <div class="sub">확인: <a href="https://farside.co.uk/btc/" target="_blank" rel="noopener">Farside BTC</a> · <a href="https://farside.co.uk/eth/" target="_blank" rel="noopener">Farside ETH</a> · 5일 넘은 값은 점수에서 빠짐.</div>
     </div>
-    
-    <div class="row"><button id="copyAI">AI 해설용 요약 복사</button></div>
-    </details>
-  </section>
-
-  <section class="tab" id="t-chart">
-    <div class="row" id="ranges"></div>
-    <div id="layers" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px"></div>
-    <div class="card" style="padding:4px"><canvas id="cv"></canvas></div>
-    <div class="sub">초록/빨강 상자 = 상승/하락 오더블록 · 노랑 상자 = FVG(거래가 비어 있는 구간) · 노랑 점선 = BSL/SSL<br>오른쪽 보라 막대 = 청산 추정(내 계산) · 왼쪽 파란 막대 = 매물대<br>이평선: 노랑 20 · 보라 60 · 청록 120<br>사선: 파랑·주황 = 추세선, 파랑 점선 = 채널, 분홍 = 빗각<br>진입·손절·1차·2차는 오른쪽 글자로 표시</div>
-  </section>
-
-  <section class="tab" id="t-map">
     <div class="card"><h2 id="lqTitle">청산 지도</h2>
       <iframe id="lqFrame" class="ext" style="height:340px" title="청산 지도" sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"></iframe>
       <div class="sub">바이카란텔리(ByKaranteli) 제공 추정치 · 가운데 선이 현재가 · 위(초록) 숏 청산, 아래(빨강) 롱 청산 · 점수에는 안 들어감</div>
@@ -93,6 +95,9 @@ summary .sub{font-weight:400}
   </section>
 
   <section class="tab" id="t-bt">
+    <div class="card"><h2>예상 종가 검증 (4봉 후)</h2><div class="sub">과거 시점마다 그때까지의 봉만 보고 예상 → 4봉 뒤 실제와 비교. 합격 = 방향 적중 53% 이상 + "가격 그대로"라고 찍은 것보다 오차가 작음.</div>
+      <div class="sub">예상·적중률 계산은 현물 시세 기준.</div>
+      <button id="runFc">예상 종가 검증 실행</button><div class="sub" id="fcStat"></div><div id="fcAll"></div></div>
     <div class="card"><h2>선물·단타 검증 (같은 추세 규칙)</h2><div class="sub">신호 바뀔 때 내 돈 전부 × 배율. 수수료 편도 0.05%, 펀딩비는 롱 연 30% 냄·숏 0 받음(빡센 가정). 청산되면 0원. 몇 분 걸려.</div>
       <button id="runFut">선물 검증 실행</button><div class="sub" id="futStat"></div><div id="fut"></div></div>
     <div class="card"><h2>추세 따라가기 검증 (일봉 · 현물)</h2><div class="sub">2018년부터 BTC·ETH. 추세 위면 들고, 아래면 현금. 사고팔 때마다 0.1% 뺌. 통과 기준은 미리 정해둠.</div>
@@ -117,7 +122,7 @@ summary .sub{font-weight:400}
   </section>
 
   <section class="tab" id="t-set">
-    <div class="card"><h2>판정 방식</h2><div class="row"><button data-mode="all">전체 지표</button><button data-mode="base">기본 (가격 구조)</button></div></div>
+    <div class="card"><h2>알림 기록</h2><div id="log" class="sub">아직 없음</div></div>
     <div class="card"><h2>알림</h2>
       <label class="chk"><input type="checkbox" id="sOn">알림 켜기 (추세 신호가 바뀔 때)</label>
       <label class="chk"><input type="checkbox" id="sOld">예전 단타 구간 알림도 받기 (검증에서 손해)</label>
@@ -127,6 +132,8 @@ summary .sub{font-weight:400}
       <div class="row"><button id="perm">브라우저 알림 허용</button><button id="test">테스트 알림</button></div>
       <div class="sub">알림은 이 화면이 켜져 있는 동안만 작동. 추세 신호는 하루 1번(오전 9시 뒤) 바뀔 수 있음. 꺼 뒀으면 다음에 열 때 알려줌.</div>
     </div>
+    <div class="card"><h2>판정 방식 (차트·진입대)</h2><div class="row"><button data-mode="all">전체 지표</button><button data-mode="base">기본 (가격 구조)</button></div></div>
+    
     <div class="card"><h2>텔레그램 (선택)</h2>
       <div class="row"><input type="password" id="tgT" placeholder="봇 토큰 (@BotFather)"></div>
       <div class="row"><input type="text" id="tgC" placeholder="chat id (@userinfobot)"></div>
@@ -136,11 +143,12 @@ summary .sub{font-weight:400}
       <div class="row"><input type="password" id="soso" placeholder="x-soso-api-key"></div>
       <div class="sub">실제 연결은 검증 못 함. 실패하면 직접 입력.</div>
     </div>
+    <div class="row"><button id="copyAI">AI 해설용 요약 복사</button></div>
   </section>
   <div class="sub" style="text-align:center;padding:8px">참고용 분석이며 매매 추천이 아닙니다.</div>
 </main>
 <nav>
-  <button data-t="sig" class="on">신호</button><button data-t="chart">차트</button><button data-t="map">청산·도미</button><button data-t="bt">검증</button><button data-t="set">설정</button>
+  <button data-t="chart" class="on">차트</button><button data-t="sig">진입</button><button data-t="map">수급</button><button data-t="set">알림</button><button data-t="bt">검증</button>
 </nav>
 <script id="engine">
 // 추가 지표. 모두 넘겨받은 캔들(마감된 봉)만 사용
@@ -838,6 +846,48 @@ const Engine = (() => {
     return { all: futRun(c, sig, from, end, o), front: futRun(c, sig, from, cut, o), back: futRun(c, sig, cut, end, o), from: c[from].t, cut: c[cut].t, now: sig[end] };
   }
 
+  // ---- N봉 후 예상 종가: 최근 12봉과 모양이 비슷했던 과거 K곳을 찾아 그 뒤 h봉 움직임을 모음 ----
+  function fcPrep(c, W = 12) {
+    const r = c.map((k, i) => i ? Math.log(k.c / c[i - 1].c) : 0);
+    const vol = r.map((_, i) => { let s = 0; for (let k = Math.max(0, i - 23); k <= i; k++) s += r[k] * r[k]; return Math.sqrt(s / 24) || 1e-9; });
+    const wt = Array.from({ length: W }, (_, k) => Math.exp(-k / 4)); // 최근 봉일수록 비중 크게
+    return { r, vol, W, wt };
+  }
+  function forecastAt(c, p, t, { h = 4, K = 80, lib = 900 } = {}) {
+    const { r, vol, W, wt } = p, v0 = vol[t], cand = [];
+    for (let j = Math.max(W, t - lib); j <= t - h; j++) { // j + h ≤ t → 그 시점까지 끝난 것만
+      let d = 0;
+      for (let k = 0; k < W; k++) { const x = r[j - k] / vol[j] - r[t - k] / v0; d += x * x * wt[k]; }
+      cand.push([d, j]);
+    }
+    cand.sort((a, b) => a[0] - b[0]);
+    const picked = [];
+    for (const [, j] of cand) if (picked.every(q => Math.abs(q - j) >= h)) { picked.push(j); if (picked.length >= K) break; }
+    if (picked.length < 10) return null;
+    // 그때 변동성 대비 움직임을 지금 변동성 크기로 바꿈 (로그 수익률)
+    const out = picked.map(j => Math.log(c[j + h].c / c[j].c) / vol[j] * v0).sort((a, b) => a - b);
+    const q = f => { const i = f * (out.length - 1), a = Math.floor(i), b = Math.ceil(i); return out[a] + (out[b] - out[a]) * (i - a); };
+    return { mid: q(.5), lo: q(.1), hi: q(.9), up: out.filter(x => x > 0).length, down: out.filter(x => x < 0).length, n: out.length };
+  }
+  function forecast(c, opt) { return c.length < 200 ? null : forecastAt(c, fcPrep(c), c.length - 1, opt); }
+  // 과거 시점마다 그때까지의 봉만으로 예상 → h봉 뒤 실제와 비교 (겹치지 않게 h봉 간격)
+  function forecastTest(c, { h = 4, lib = 900 } = {}) {
+    const p = fcPrep(c);
+    let n = 0, dirN = 0, hit = 0, cover = 0, errM = 0, errN = 0, net = 0, bigN = 0, bigHit = 0;
+    for (let t = Math.min(lib, c.length >> 1); t + h < c.length; t += h) {
+      const f = forecastAt(c, p, t, { h, lib });
+      if (!f) continue;
+      const pred = Math.exp(f.mid) - 1, act = c[t + h].c / c[t].c - 1, a = Math.log(1 + act);
+      n++; errM += Math.abs(act - pred); errN += Math.abs(act);
+      if (a >= f.lo && a <= f.hi) cover++;
+      if (pred && act) { dirN++; if (pred > 0 === act > 0) hit++; }
+      net += Math.sign(pred) * act - 0.001; // 예상 방향대로 매번 사고팔면 (왕복 0.1%)
+      if (Math.abs(pred) > 0.002 && act) { bigN++; if (pred > 0 === act > 0) bigHit++; }
+    }
+    const hr = dirN ? hit / dirN : 0;
+    return { n, hit: hr, cover: n ? cover / n : 0, errModel: n ? errM / n : 0, errNaive: n ? errN / n : 0, net: n ? net / n : 0, bigN, bigHit: bigN ? bigHit / bigN : 0, pass: n >= 200 && hr >= 0.53 && errM < errN };
+  }
+
   // 4시간 방향·구간 + 15분 타이밍 검증. 신호는 4시간봉이 마감될 때만 만들고, 체결은 15분봉으로 따라감
   //  limit : 4시간 오더블록 중간에 지정가 (기존 방식)
   //  time4 : 가격이 4시간 구간에 닿은 뒤 15분 MSS가 방향대로 나오면 종가 진입, 손절·목표는 4시간 그대로
@@ -975,7 +1025,7 @@ const Engine = (() => {
     return { p: prob(norm(feat(c.length - 1))), acc, base, n, H, valid: acc - base >= Math.max(0.03, se), need: Math.max(0.03, se) };
   }
 
-  return { analyze, backtest, mtf, trendPos, trendTest, trendSignal, voteSig, futRun, futTest, ml, pivots, structure, fvgs, orderBlocks, smt, liqMap, avgRange, stats };
+  return { analyze, backtest, mtf, trendPos, trendTest, trendSignal, voteSig, futRun, futTest, fcPrep, forecastAt, forecast, forecastTest, ml, pivots, structure, fvgs, orderBlocks, smt, liqMap, avgRange, stats };
 })();
 
 </script>
@@ -989,10 +1039,10 @@ const store = {
   set(k, v) { try { localStorage.setItem('cs_' + k, JSON.stringify(v)); } catch {} }
 };
 const S = {
-  sym: store.get('sym', 'BTCUSDT'), tf: store.get('tf', '1h'), range: 120,
-  opt: Object.assign({ fut: false, lev: 1, old: false, mode: 'all', show: ['ob', 'sr', 'tl', 'ma', 'liq'], on: true, bias: true, sound: true, wake: false, tgT: '', tgC: '', soso: '' }, store.get('opt', {})),
+  sym: store.get('sym', 'BTCUSDT'), tf: store.get('tf', '1h'), range: 48,
+  opt: Object.assign({ fut: false, lev: 1, old: false, mode: 'all', h: 4, show: ['fc', 'ob', 'fvg', 'mss', 'entry'], on: true, bias: true, sound: true, wake: false, tgT: '', tgC: '', soso: '' }, store.get('opt', {})),
   etf: store.get('etf', {}), watch: store.get('watch', {}), log: store.get('log', []),
-  td: {}, trend: {}, dom: null, domAt: 0, fine: {}, data: {}, A: {}, live: {}, ex: {}, ai: {}, liqRT: { BTCUSDT: [0, 0], ETHUSDT: [0, 0] }, demo: false, source: '선물', gen: 0
+  td: {}, trend: {}, hist: {}, acc: {}, dom: null, domAt: 0, fine: {}, data: {}, A: {}, live: {}, ex: {}, ai: {}, liqRT: { BTCUSDT: [0, 0], ETHUSDT: [0, 0] }, demo: false, source: '선물', gen: 0
 };
 
 const short = s => s.replace('USDT', '');
@@ -1129,7 +1179,7 @@ async function tick() {
       const host = S.source === '선물' ? 'https://fapi.binance.com/fapi/v1' : 'https://data-api.binance.vision/api/v3';
       S.live[sym] = +(await getJSON(`${host}/ticker/price?symbol=${sym}`)).price;
     }
-    renderHead(); renderTrend(); renderSummary(); checkAlerts();
+    renderHead(); renderTrend(); renderFc(); renderSummary(); checkAlerts();
   } catch {}
 }
 
@@ -1294,6 +1344,73 @@ async function confirmLTF() {
 const tag = w => `[${short(w.sym)} ${TF[w.tf].n} ${w.dir > 0 ? '롱' : '숏'}]`;
 const sign = v => (v > 0 ? '+' : '') + v;
 
+// 새 배치로 처음 열 때 한 번: 차트 표시를 기본 5개로
+if (!S.opt.v2) { S.opt.v2 = 1; S.opt.show = ['fc', 'ob', 'fvg', 'mss', 'entry']; store.set('opt', S.opt); }
+
+/* ---------- N봉 후 예상 종가 ---------- */
+const ACC_BARS = { '15m': 17520, '1h': 8760, '4h': 6570, '1d': 3600 };
+let accBusy = false;
+async function loadAcc() { // 지금 보는 종목·시간봉의 과거 적중률 (한 번 계산하면 저장)
+  const sym = S.sym, tf = S.tf, h = S.opt.h, key = sym + tf + h;
+  if (accBusy || S.demo || S.acc[key]) return;
+  accBusy = true;
+  try {
+    const c = S.hist[sym + tf] || (S.hist[sym + tf] = await history(sym, tf, ACC_BARS[tf], () => {}, true));
+    S.acc[key] = await fcTest(c, h);
+  } catch { S.acc[key] = { fail: true }; setTimeout(() => delete S.acc[key], 60000); }
+  accBusy = false;
+  renderFc(); if (S.sym + S.tf + S.opt.h !== key) loadAcc();
+}
+async function fcTest(c, h) { // 별도 작업자에서 계산 → 화면 안 멈춤
+  const w = btWorker();
+  try { return await inWorker(w, { c, fcH: h }, () => {}); } finally { w.terminate(); }
+}
+function fcNow() {
+  const a = S.A[S.sym]; if (!a || a.tf !== S.tf) return null;
+  const last = a.c[a.c.length - 1], key = [S.sym, a.tf, S.opt.h, last.t].join('|');
+  if (fcNow.key !== key) { fcNow.key = key; fcNow.val = Engine.forecast(a.c, { h: S.opt.h }); }
+  return fcNow.val && { ...fcNow.val, last, price: last.c * Math.exp(fcNow.val.mid), low: last.c * Math.exp(fcNow.val.lo), high: last.c * Math.exp(fcNow.val.hi) };
+}
+function renderFc() {
+  const a = S.A[S.sym], f = fcNow();
+  if (!a || !f) { $('fcCard').innerHTML = '<span class="sub">불러오는 중…</span>'; return; }
+  const h = S.opt.h, price = S.live[S.sym], end = f.last.ct + 1 + h * SPAN[a.tf], up = f.mid >= 0, acc = S.acc[S.sym + a.tf + h];
+  const when = new Date(end).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+  const sp = (v, d = 1) => (v * 100).toFixed(d) + '%';
+  const accText = !acc ? '과거 적중률 계산 중…' : acc.fail ? '적중률 계산 실패 (1분 뒤 다시)'
+    : `<b>${acc.pass ? '✅ 검증 합격' : '❌ 검증 불합격'}</b> · 방향 적중 <b>${sp(acc.hit)}</b> (동전 50% · ${acc.n.toLocaleString()}번)<br>오차 ${sp(acc.errModel, 2)} · "그대로"라고 찍으면 ${sp(acc.errNaive, 2)}`;
+  $('fcCard').innerHTML = `<div style="display:flex;justify-content:space-between;gap:8px">
+      <div><div class="sub">${short(S.sym)} · 현재가</div><div class="big">${fmt(price)}</div><div class="sub">마감가 대비 <span class="${price >= f.last.c ? 'up' : 'dn'}">${pct(price, f.last.c)}</span></div></div>
+      <div style="text-align:right"><div class="sub">${h}봉 후 예상 종가</div><div class="big ${up ? 'up' : 'dn'}">${fmt(f.price)}</div><div class="sub">${when} · 마감가 대비 <span class="${up ? 'up' : 'dn'}">${pct(f.price, f.last.c)}</span></div></div></div>
+    <div class="sub" style="margin-top:4px">기준 마감가 ${fmt(f.last.c)} · 80% 범위 <b>${fmt(f.low)} ~ ${fmt(f.high)}</b><br>비슷했던 과거 ${f.n}번: 올라감 ${f.up} · 내려감 ${f.down}</div>
+    <div class="${acc && acc.pass ? 'sub' : 'warn'}" style="font-size:13px;margin-top:6px">${accText}</div>
+    <div class="row" style="margin:8px 0 0">${[4, 8, 12].map(n => `<button data-h="${n}" class="${n === h ? 'on' : ''}" style="padding:4px">${n}봉 후</button>`).join('')}</div>`;
+  if ($('t-chart').classList.contains('show')) loadAcc();
+}
+$('runFc').onclick = async () => {
+  if (S.demo) return toast('데모 데이터에서는 안 돼');
+  const btn = $('runFc'), stat = t => $('fcStat').textContent = t, rows = [];
+  let ok = 0, all = 0;
+  btn.disabled = true; $('fcAll').textContent = '';
+  try {
+    for (const tf of Object.keys(TF)) {
+      let tds = '';
+      for (const sym of SYMS) {
+        const c = S.hist[sym + tf] || (S.hist[sym + tf] = await history(sym, tf, ACC_BARS[tf], n => stat(`${short(sym)} ${TF[tf].n} ${n.toLocaleString()}봉 받는 중…`), true));
+        stat(`${short(sym)} ${TF[tf].n} 계산 중…`);
+        const r = await fcTest(c, 4);
+        all++; if (r.pass) ok++;
+        tds += `<td class="r">${r.pass ? '✅' : '❌'} <b>${(r.hit * 100).toFixed(1)}%</b><div class="sub">${r.n.toLocaleString()}번</div><div class="sub">오차 ${(r.errModel * 100).toFixed(2)} / 그대로 ${(r.errNaive * 100).toFixed(2)}</div><div class="sub">범위 안 ${Math.round(r.cover * 100)}%</div><div class="sub">따라 매매하면 1번 ${(r.net * 100).toFixed(2)}%</div></td>`;
+      }
+      rows.push(`<tr><td>${TF[tf].n}</td>${tds}</tr>`);
+      $('fcAll').innerHTML = `<table><tr><td class="sub">시간봉</td><td class="r sub">BTC 적중</td><td class="r sub">ETH 적중</td></tr>${rows.join('')}</table>`;
+    }
+    $('fcAll').innerHTML += `<div class="warn">합격 ${ok}/${all}칸 · "따라 매매" = 예상 방향대로 매번, 수수료 왕복 0.1% 뺀 평균</div>`;
+    stat('검증 끝 ✅');
+  } catch (e) { stat('중간에 실패: ' + e.message + ' → 다시 눌러줘'); }
+  btn.disabled = false;
+};
+
 /* ---------- 추세 신호 (일봉·현물) ---------- */
 let trendBusy = false;
 // 실제 펀딩비(하루 합)를 일봉에 맞춤. 선물 상장 전(2019년 이전)은 연 11%로 채움. 선물 데이터가 막힌 곳에선 null
@@ -1403,7 +1520,6 @@ function renderTrend() {
     <div class="sub">자주 조금 잃고, 가끔 크게 먹는 방식.</div>
     <table style="margin-top:6px"><tr><td class="sub">최근 매매 (산 날 → 판 날)</td><td></td></tr>${g.trades.slice(-5).reverse().map(t => `<tr><td>${day(t.inT)} → ${day(t.outT)}<div class="sub">${fmt(t.inP)} → ${fmt(t.outP)}</div></td><td class="r ${t.ret > 0 ? 'up' : 'dn'}">${sp(t.ret)}</td></tr>`).join('')}</table>`;
 }
-function syncTfs() { $('tfs').style.display = $('t-sig').classList.contains('show') && !$('old').open ? 'none' : ''; }
 
 /* ---------- 화면 ---------- */
 function renderHead() {
@@ -1457,7 +1573,7 @@ function planCard(p, dir) {
 }
 function renderLog() { $('log').innerHTML = S.log.length ? S.log.map(x => `<div>${x.replace(/</g, '&lt;')}</div>`).join('') : '아직 없음'; }
 function render() {
-  renderHead(); renderTrend();
+  renderHead(); renderTrend(); renderFc();
   const a = S.A[S.sym]; if (!a) return;
   renderSummary();
   const order = a.bias < 0 ? [-1, 1] : [1, -1];
@@ -1503,12 +1619,15 @@ function draw() {
   const g = cv.getContext('2d'); g.scale(dpr, dpr);
   const base = a.c.slice(-600), from = Math.max(0, base.length - S.range), view = base.slice(from);
   const plotW = W - 62, price = S.live[S.sym];
+  const f = on('fc') ? fcNow() : null, ahead = f ? S.opt.h : 0, waits = on('entry') ? [a.plans.long, a.plans.short].filter(Boolean) : [];
   const p = a.bias < 0 ? a.plans.short : a.plans.long;
   let lo = Math.min(...view.map(k => k.l), price), hi = Math.max(...view.map(k => k.h), price);
   const span0 = hi - lo;
   if (p) for (const v of [p.sl, p.entry, p.targets[0].p]) if (v > lo - span0 * .4 && v < hi + span0 * .4) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+  if (f) { lo = Math.min(lo, f.low); hi = Math.max(hi, f.high); }
+  for (const q of waits) for (const v of [q.lo, q.hi]) if (v > lo - span0 * .4 && v < hi + span0 * .4) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
   const pad = (hi - lo) * 0.05; lo -= pad; hi += pad;
-  const y = v => 8 + (hi - v) / (hi - lo) * (H - 16), step = plotW / (view.length + 3), x = i => (i - from) * step + step / 2;
+  const y = v => 8 + (hi - v) / (hi - lo) * (H - 16), step = plotW / (view.length + Math.max(3, ahead + 1)), x = i => (i - from) * step + step / 2;
   const used = [], free = v => used.every(u => Math.abs(u - y(v)) > 11);
   const hline = (v, color, dash, label, x0 = 0) => {
     if (v < lo || v > hi) return;
@@ -1529,17 +1648,29 @@ function draw() {
     g.fillStyle = `rgba(160,120,255,${0.12 + 0.4 * v / max})`;
     g.fillRect(plotW - w, y(m.hi), w, Math.max(1, y(m.lo) - y(m.hi) - 1));
   }
-  if (on('ob')) {
-    a.obs.forEach(z => box(z, z.dir > 0 ? 'rgba(47,197,138,.2)' : 'rgba(240,97,109,.2)'));
-    a.gaps.slice(-8).forEach(z => box(z, 'rgba(232,184,74,.17)'));
-  }
+  if (on('ob')) a.obs.forEach(z => box(z, z.dir > 0 ? 'rgba(47,197,138,.2)' : 'rgba(240,97,109,.2)'));
+  if (on('fvg')) a.gaps.slice(-8).forEach(z => box(z, 'rgba(232,184,74,.17)'));
   view.forEach((k, j) => {
     const cx = x(from + j), col = k.c >= k.o ? '#2fc58a' : '#f0616d';
     g.strokeStyle = g.fillStyle = col;
     g.beginPath(); g.moveTo(cx, y(k.h)); g.lineTo(cx, y(k.l)); g.stroke();
     g.fillRect(cx - step * .35, y(Math.max(k.o, k.c)), Math.max(1, step * .7), Math.max(1, Math.abs(y(k.o) - y(k.c))));
   });
-  if (p) { hline(p.entry, '#6f8dff', [], '진입'); hline(p.sl, '#f0616d', [6, 3], '손절'); hline(p.targets[0].p, '#2fc58a', [6, 3], '1차'); if (p.targets[1]) hline(p.targets[1].p, '#2fc58a', [2, 4], '2차'); }
+  const zx = Math.max(0, x(base.length - 1 - Math.round(view.length / 3)));
+  for (const q of waits) {
+    const col = q.dir > 0 ? '#2fc58a' : '#f0616d';
+    if (q.hi < lo || q.lo > hi) continue;
+    g.fillStyle = q.dir > 0 ? 'rgba(47,197,138,.16)' : 'rgba(240,97,109,.16)';
+    g.fillRect(zx, y(Math.min(q.hi, hi)), plotW - zx, Math.max(2, y(Math.max(q.lo, lo)) - y(Math.min(q.hi, hi))));
+    if (q.entry > lo && q.entry < hi) { g.strokeStyle = g.fillStyle = col; g.setLineDash([6, 3]); g.beginPath(); g.moveTo(zx, y(q.entry)); g.lineTo(plotW, y(q.entry)); g.stroke(); g.setLineDash([]); g.fillText(q.dir > 0 ? '롱 대기' : '숏 대기', zx + 4, y(q.entry) - 4); if (free(q.entry)) { used.push(y(q.entry)); g.fillText(fmt(q.entry), plotW + 3, y(q.entry) + 3); } }
+  }
+  if (f) { // 예상: 마지막 종가에서 h봉 뒤까지 부채꼴 + 점선
+    const x0 = x(base.length - 1), x1 = x(base.length - 1 + ahead), y0 = y(f.last.c);
+    g.fillStyle = 'rgba(110,231,200,.16)'; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y(f.high)); g.lineTo(x1, y(f.low)); g.closePath(); g.fill();
+    g.strokeStyle = '#6ee7c8'; g.lineWidth = 2; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y(f.price)); g.stroke(); g.setLineDash([]); g.lineWidth = 1;
+    g.fillStyle = '#6ee7c8'; g.beginPath(); g.arc(x1, y(f.price), 4, 0, 7); g.fill();
+    if (free(f.price)) { used.push(y(f.price)); g.fillText(fmt(f.price), plotW + 3, y(f.price) + 3); }
+  }
   hline(price, '#ffffff', [1, 3], fmt(price));
   // 추가 지표 겹쳐 그리기 (판정 방식과 상관없이 계산)
   const X = Ind.all(base, a.piv, Engine.pivots(base, 5), a.avg, a.vp), I = X.S;
@@ -1583,6 +1714,7 @@ function draw() {
     for (const [arr, color] of set) { g.strokeStyle = color; g.beginPath(); for (let i = from; i < base.length; i++) g[i > from ? 'lineTo' : 'moveTo'](x(i), sy(arr[i])); g.stroke(); }
     g.fillStyle = '#8b94a7'; g.fillText({ rsi: 'RSI', macd: 'MACD', stoch: '스토캐스틱' }[name], 4, top + 14); g.fillText(set[0][0][base.length - 1].toFixed(name === 'macd' ? 1 : 0), plotW + 3, top + 44);
   });
+  if (on('mss')) {
   a.liq.bsl.slice(-2).forEach(l => hline(l.p, '#e8b84a', [3, 3], 'BSL', Math.max(0, x(l.i))));
   a.liq.ssl.slice(-2).forEach(l => hline(l.p, '#e8b84a', [3, 3], 'SSL', Math.max(0, x(l.i))));
   g.fillStyle = '#c9cfdc';
@@ -1592,6 +1724,7 @@ function draw() {
     g.strokeStyle = g.fillStyle = col; g.beginPath(); g.moveTo(Math.max(0, x(e.from)), y(e.level)); g.lineTo(x(e.i), y(e.level)); g.stroke();
     g.fillText(e.type, (Math.max(0, x(e.from)) + x(e.i)) / 2 - 10, y(e.level) - 3);
   });
+  }
   g.fillStyle = '#8b94a7';
   for (let i = 0; i <= 4; i++) { const v = lo + (hi - lo) * i / 4; if (free(v)) g.fillText(fmt(v), plotW + 3, Math.min(H - 2, Math.max(10, y(v) + 3))); }
 }
@@ -1674,8 +1807,9 @@ async function history(sym, tf, bars, note, spot) {
 }
 function btWorker() {
   const src = $('engine').textContent + `
-onmessage = e => { const { c, o, htf, mode, c15 } = e.data;
+onmessage = e => { const { c, o, htf, mode, c15, fcH } = e.data;
   try { const opt = { mode, progress: p => postMessage({ p }) };
+    if (fcH) return postMessage({ trades: Engine.forecastTest(c, { h: fcH }) });
     postMessage({ trades: c15 ? Engine.mtf(c, c15, o, htf, opt) : Engine.backtest(c, o, htf, opt).trades }); }
   catch (err) { postMessage({ err: err.message }); } };`;
   return new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
@@ -1908,11 +2042,12 @@ document.addEventListener('click', e => {
     setTimeout(() => { renderHead(); window.scrollTo(0, 0); }, 0);
     document.querySelectorAll('.tab').forEach(x => x.classList.toggle('show', x.id === 't-' + d.t));
     document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
-    scrollTo(0, 0); syncTfs(); draw();
+    scrollTo(0, 0); draw(); renderFc();
   }
   if (d.r) { S.range = +d.r; ranges(); draw(); }
   if (d.layer) { S.opt.show = S.opt.show.includes(d.layer) ? S.opt.show.filter(x => x !== d.layer) : [...S.opt.show, d.layer]; store.set('opt', S.opt); layers(); draw(); }
   if (d.mode && d.mode !== S.opt.mode) { S.opt.mode = d.mode; store.set('opt', S.opt); modes(); $('bt').textContent = ''; $('eq').style.height = '0'; reanalyze(); }
+  if (d.h) { S.opt.h = +d.h; store.set('opt', S.opt); renderFc(); draw(); }
   if (d.fut !== undefined) { S.opt.fut = !!+d.fut; store.set('opt', S.opt); renderHead(); renderTrend(); }
   if (d.lev) { S.opt.lev = +d.lev; store.set('opt', S.opt); renderTrend(); }
   if (d.copy) {
@@ -1920,11 +2055,14 @@ document.addEventListener('click', e => {
     copy(`${S.sym} ${d.copy > 0 ? '롱' : '숏'} | 진입 ${p.entry.toFixed(2)} | 손절 ${p.sl.toFixed(2)} | ${p.targets.map((t, i) => `${i + 1}차 ${t.p.toFixed(2)}`).join(' / ')}`);
   }
 });
-const LAYERS = { ob: '오더블록·FVG', sr: '지지·저항', tl: '추세선·채널·빗각', ma: '이평선', bb: '볼린저', ich: '일목', fib: '피보', vp: '매물대', vwap: 'VWAP', liq: '청산', rsi: 'RSI', macd: 'MACD', stoch: '스토캐스틱' };
-function layers() { $('layers').innerHTML = Object.entries(LAYERS).map(([k, v]) => `<button data-layer="${k}" class="${S.opt.show.includes(k) ? 'on' : ''}" style="padding:5px 9px">${v}</button>`).join(''); }
+const MAIN = { fc: '예상', ob: 'OB', fvg: 'FVG', mss: 'MSS', entry: '진입대' };
+const LAYERS = { sr: '지지·저항', tl: '추세선·채널·빗각', ma: '이평선', bb: '볼린저', ich: '일목', fib: '피보', vp: '매물대', vwap: 'VWAP', liq: '청산', rsi: 'RSI', macd: 'MACD', stoch: '스토캐스틱' };
+function layers() {
+  const btns = o => Object.entries(o).map(([k, v]) => `<button data-layer="${k}" class="${S.opt.show.includes(k) ? 'on' : ''}" style="padding:5px 11px">${v}</button>`).join('');
+  $('layers').innerHTML = btns(MAIN); $('layers2').innerHTML = btns(LAYERS);
+}
 function modes() { document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === S.opt.mode)); }
-function ranges() { $('ranges').innerHTML = [60, 120, 240].map(n => `<button data-r="${n}" class="${n === S.range ? 'on' : ''}">${n}봉</button>`).join(''); }
-$('old').ontoggle = syncTfs;
+function ranges() { $('ranges').innerHTML = [48, 96, 200].map(n => `<button data-r="${n}" class="${n === S.range ? 'on' : ''}">${n}봉</button>`).join(''); }
 $('copyAI').onclick = () => copy(summaryText());
 const bind = (id, key, isChk) => {
   const el = $(id);
@@ -1940,7 +2078,7 @@ $('perm').onclick = async () => {
 $('test').onclick = () => fire('테스트 알림');
 addEventListener('resize', draw);
 
-ranges(); layers(); modes(); fillEtf(); renderHead(); renderLog(); syncTfs();
+ranges(); layers(); modes(); fillEtf(); renderHead(); renderLog();
 refresh(); liqSocket();
 setInterval(refresh, 60000);
 setInterval(tick, 5000);
